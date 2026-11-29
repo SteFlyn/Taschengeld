@@ -1,0 +1,2264 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Taschengeld & Spar-Dashboard – Fabio & Selma</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts: Inter, Plus Jakarta Sans & Fredoka (verspielt für Selma) -->
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <!-- Chart.js für die interaktiven Grafiken -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <!-- Canvas Confetti für Belohnungs-Effekte -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <!-- Cloud-Synchronisation (Firestore) -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Deine Firebase-Config (Projekt: taschengeld-537d2)
+        const OWN_FIREBASE_CONFIG = {
+            apiKey: "AIzaSyDj2ao2F5FQ_Sz4BPFnNnTITh3w43Y92co",
+            authDomain: "taschengeld-537d2.firebaseapp.com",
+            projectId: "taschengeld-537d2",
+            storageBucket: "taschengeld-537d2.firebasestorage.app",
+            messagingSenderId: "141779577201",
+            appId: "1:141779577201:web:8d842d47ed3b75dfc1eed0"
+        };
+
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'taschengeld-familie';
+        let activeConfig = null;
+
+        if (typeof __firebase_config !== 'undefined') {
+            activeConfig = JSON.parse(__firebase_config);
+        } else if (OWN_FIREBASE_CONFIG.apiKey && OWN_FIREBASE_CONFIG.projectId) {
+            activeConfig = OWN_FIREBASE_CONFIG;
+        }
+
+        window.cloudSync = {
+            enabled: false,
+            db: null,
+            user: null,
+            docRef: null,
+            isApplyingRemote: false
+        };
+
+        async function initCloudSync() {
+            if (!activeConfig) {
+                if (typeof window.updateSyncBadge === 'function') window.updateSyncBadge('local');
+                return;
+            }
+            try {
+                const app = initializeApp(activeConfig);
+                const auth = getAuth(app);
+                const db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                window.cloudSync.user = auth.currentUser;
+                if (!window.cloudSync.user) return;
+
+                window.cloudSync.db = db;
+                window.cloudSync.docRef = doc(db, 'artifacts', appId, 'public', 'data', 'dashboard', 'main_state');
+                window.cloudSync.enabled = true;
+
+                if (typeof window.updateSyncBadge === 'function') window.updateSyncBadge('connected');
+
+                onSnapshot(window.cloudSync.docRef, (snapshot) => {
+                    if (snapshot.exists()) {
+                        const remoteData = snapshot.data();
+                        if (remoteData && remoteData.payload) {
+                            window.cloudSync.isApplyingRemote = true;
+                            window.applyRemoteState(JSON.parse(remoteData.payload));
+                            window.cloudSync.isApplyingRemote = false;
+                        }
+                    } else {
+                        window.pushStateToCloud();
+                    }
+                }, (error) => {
+                    console.error('Sync-Fehler:', error);
+                    if (typeof window.updateSyncBadge === 'function') window.updateSyncBadge('error');
+                });
+            } catch (err) {
+                console.error('Cloud-Init fehlgeschlagen:', err);
+                if (typeof window.updateSyncBadge === 'function') window.updateSyncBadge('error');
+            }
+        }
+
+        window.pushStateToCloud = async function() {
+            if (!window.cloudSync.enabled || !window.cloudSync.user || !window.cloudSync.docRef) return;
+            if (window.cloudSync.isApplyingRemote) return;
+            try {
+                if (typeof window.updateSyncBadge === 'function') window.updateSyncBadge('syncing');
+                await setDoc(window.cloudSync.docRef, {
+                    payload: JSON.stringify(window.getDashboardState()),
+                    updatedAt: Date.now()
+                });
+                if (typeof window.updateSyncBadge === 'function') window.updateSyncBadge('connected');
+            } catch (e) {
+                console.error('Fehler beim Cloud-Speichern:', e);
+                if (typeof window.updateSyncBadge === 'function') window.updateSyncBadge('error');
+            }
+        };
+
+        window.addEventListener('DOMContentLoaded', () => {
+            initCloudSync();
+        });
+    </script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        display: ['Plus Jakarta Sans', 'sans-serif'],
+                        playful: ['Fredoka', 'Plus Jakarta Sans', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* --- THEME 1: FABIO (SCHWARZ & NEON-ORANGE) --- */
+        body.theme-fabio {
+            background-color: #070709;
+            background-image: 
+                radial-gradient(circle at 12% 0%, rgba(249, 115, 22, 0.16), transparent 36%),
+                radial-gradient(circle at 88% 10%, rgba(234, 88, 12, 0.10), transparent 42%),
+                linear-gradient(to bottom, #070709, #0b0b0e);
+            color: #f4f4f5;
+        }
+        body.theme-fabio .bg-pattern {
+            background-image: linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+                              linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+            background-size: 32px 32px;
+        }
+        body.theme-fabio .glass-card {
+            background: rgba(18, 18, 22, 0.88);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.75), inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+        }
+        body.theme-fabio .hero-glow {
+            box-shadow: 0 0 30px -6px rgba(249, 115, 22, 0.35), inset 0 1px 0 0 rgba(251, 146, 60, 0.25);
+        }
+
+        /* --- THEME 2: SELMA (HELLGELB & ZARTROSA, KINDLICH & VERSPIELT) --- */
+        body.theme-selma {
+            background-color: #fefce8;
+            background-image: 
+                radial-gradient(circle at 10% 5%, rgba(244, 114, 182, 0.22), transparent 38%),
+                radial-gradient(circle at 90% 12%, rgba(253, 224, 71, 0.35), transparent 42%),
+                radial-gradient(circle at 50% 90%, rgba(251, 207, 232, 0.30), transparent 45%),
+                linear-gradient(to bottom, #fefce8, #fff1f2);
+            color: #4a2538;
+        }
+        body.theme-selma .bg-pattern {
+            background-image: radial-gradient(rgba(244, 114, 182, 0.16) 2px, transparent 2px),
+                              radial-gradient(rgba(250, 204, 21, 0.20) 2px, transparent 2px);
+            background-size: 36px 36px;
+            background-position: 0 0, 18px 18px;
+        }
+        body.theme-selma .glass-card {
+            background: rgba(255, 255, 255, 0.88);
+            backdrop-filter: blur(12px);
+            box-shadow: 0 12px 28px -8px rgba(244, 114, 182, 0.18), inset 0 2px 0 0 rgba(255, 255, 255, 0.9);
+        }
+        body.theme-selma .hero-glow {
+            box-shadow: 0 10px 30px -6px rgba(244, 114, 182, 0.32), inset 0 2px 0 0 rgba(255, 255, 255, 0.9);
+        }
+        body.theme-selma .font-display {
+            font-family: 'Fredoka', 'Plus Jakarta Sans', sans-serif;
+        }
+
+        .task-check {
+            transition: transform 0.16s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .task-check:active {
+            transform: scale(0.97);
+        }
+
+        /* Custom Range Slider */
+        input[type=range] {
+            -webkit-appearance: none;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 18px;
+            width: 18px;
+            border-radius: 50%;
+            background: #ffffff;
+            border: 3px solid currentColor;
+            cursor: pointer;
+            margin-top: -6px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 6px;
+            cursor: pointer;
+            border-radius: 999px;
+        }
+
+        @keyframes floatUp {
+            0% { opacity: 1; transform: translateY(0) scale(1); }
+            100% { opacity: 0; transform: translateY(-28px) scale(1.12); }
+        }
+        .floating-coin {
+            animation: floatUp 1.1s ease-out forwards;
+            pointer-events: none;
+        }
+
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(161, 161, 170, 0.4);
+            border-radius: 999px;
+        }
+    </style>
+</head>
+<body class="min-h-screen theme-fabio bg-pattern pb-16 transition-colors duration-300">
+
+    <!-- FAMILIEN-PASSWORTSCHUTZ (SPERRBILDSCHIRM) -->
+    <div id="site-lock-screen" class="fixed inset-0 z-50 bg-zinc-950 flex items-center justify-center p-4">
+        <div class="w-full max-w-sm bg-zinc-900/95 border border-orange-500/30 rounded-3xl p-6 sm:p-8 shadow-2xl text-center space-y-5">
+            <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-orange-500 to-amber-500 text-zinc-950 flex items-center justify-center shadow-lg shadow-orange-950/60">
+                <i data-lucide="shield-check" class="w-9 h-9 stroke-[2.3]"></i>
+            </div>
+            <div>
+                <h2 class="font-display font-extrabold text-xl text-white">Familien-Bereich</h2>
+                <p class="text-xs text-zinc-400 mt-1">Bitte gib das Familien-Passwort ein, um Fabios Tresor & Selmas Schatzkiste zu öffnen.</p>
+            </div>
+            <form onsubmit="unlockSite(event)" class="space-y-3 text-left">
+                <div>
+                    <input type="password" id="site-password-input" required placeholder="Familien-Passwort..." class="w-full px-4 py-3 rounded-xl bg-zinc-950 border border-zinc-700 text-white text-center font-display font-bold tracking-wider focus:outline-none focus:ring-2 focus:ring-orange-500">
+                    <p id="site-password-error" class="hidden text-xs font-semibold text-orange-400 mt-1.5 text-center">Falsches Passwort! Bitte erneut versuchen.</p>
+                </div>
+                <label class="flex items-center justify-center gap-2 text-xs text-zinc-400 cursor-pointer select-none pt-1">
+                    <input type="checkbox" id="site-remember-me" checked class="rounded border-zinc-700 bg-zinc-950 text-orange-500 focus:ring-orange-500">
+                    <span>Auf diesem Gerät angemeldet bleiben</span>
+                </label>
+                <button type="submit" class="w-full py-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-zinc-950 font-display font-extrabold text-sm shadow-lg transition-all">
+                    Eintreten
+                </button>
+            </form>
+            <p class="text-[11px] text-zinc-500">Standard-Passwort: <span class="text-zinc-300 font-mono">familie2026</span> (änderbar in den Eltern-Einstellungen)</p>
+        </div>
+    </div>
+
+    <!-- GESCHÜTZTER HAUPTBEREICH -->
+    <div id="protected-app-wrapper" class="hidden">
+
+        <!-- Toast / Benachrichtigungs-Banner -->
+        <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"></div>
+
+        <!-- Top Navigation / Header -->
+        <header id="main-header" class="bg-zinc-950/90 backdrop-blur-md border-b border-orange-500/20 sticky top-0 z-30 transition-colors duration-300">
+            <div class="max-w-5xl mx-auto px-4 sm:px-6 py-2.5 sm:h-16 flex flex-wrap items-center justify-between gap-2">
+                <!-- Links: Logo & Sync-Status -->
+                <div class="flex items-center gap-2.5">
+                    <div id="brand-icon-box" class="w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 text-zinc-950 flex items-center justify-center shadow-lg">
+                        <i data-lucide="flame" id="brand-icon" class="w-6 h-6 stroke-[2.5]"></i>
+                    </div>
+                    <div>
+                        <h1 id="header-title" class="font-display font-extrabold text-sm sm:text-base text-white leading-tight tracking-tight">
+                            Fabios Tresor
+                        </h1>
+                        <div class="flex items-center gap-1.5 text-[11px]">
+                            <span id="sync-dot" class="w-1.5 h-1.5 rounded-full bg-amber-500"></span>
+                            <span id="sync-label" class="text-zinc-400">Verbinde Cloud...</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Mitte: Kinder-Umschalter (Fabio 10 vs. Selma 6) -->
+                <div id="child-switcher-box" class="order-3 sm:order-2 w-full sm:w-auto flex items-center justify-center p-1 rounded-2xl bg-zinc-900 border border-zinc-800">
+                    <button id="switch-fabio-btn" onclick="switchChild('fabio')" class="flex-1 sm:flex-initial px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 bg-orange-500 text-zinc-950 shadow-sm">
+                        <span>⚡</span>
+                        <span id="tab-name-fabio">Fabio</span>
+                        <span id="tab-age-fabio" class="text-[10px] opacity-80">(10)</span>
+                    </button>
+                    <button id="switch-selma-btn" onclick="switchChild('selma')" class="flex-1 sm:flex-initial px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 text-zinc-400 hover:text-white">
+                        <span>🦄</span>
+                        <span id="tab-name-selma">Selma</span>
+                        <span id="tab-age-selma" class="text-[10px] opacity-80">(6)</span>
+                    </button>
+                </div>
+
+                <!-- Rechts: Gesamtguthaben, Eltern-Modus, Einstellungen & Sperren -->
+                <div class="order-2 sm:order-3 flex items-center gap-2">
+                    <div id="header-balance-pill" class="hidden md:flex items-center gap-2 bg-zinc-900/90 px-3 py-1.5 rounded-xl border border-zinc-800">
+                        <span id="header-balance-label" class="text-xs font-medium text-zinc-400">Gesamt:</span>
+                        <span id="header-total-balance" class="font-display font-extrabold text-orange-400">0,00 €</span>
+                    </div>
+
+                    <!-- Eltern-Modus Toggle -->
+                    <button id="toggle-parent-mode" onclick="toggleParentMode()" class="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all border border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800">
+                        <i data-lucide="lock" id="parent-mode-icon" class="w-4 h-4 text-orange-500"></i>
+                        <span id="parent-mode-text" class="hidden sm:inline">Eltern</span>
+                    </button>
+
+                    <!-- Einstellungen Modal Button -->
+                    <button id="open-settings-btn" onclick="requestParentAction(openSettingsModal)" class="p-2 rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 transition-all" title="Einstellungen (Eltern-PIN)">
+                        <i data-lucide="sliders-horizontal" class="w-4 h-4"></i>
+                    </button>
+
+                    <!-- Seite komplett sperren -->
+                    <button id="lock-site-btn" onclick="lockSite()" class="p-2 rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-all" title="Seite sperren / Abmelden">
+                        <i data-lucide="log-out" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Eltern-Modus Info-Leiste -->
+        <div id="parent-banner" class="hidden bg-gradient-to-r from-orange-950/90 via-zinc-900 to-orange-950/90 border-b border-orange-500/40 text-orange-100 px-4 py-2 text-xs sm:text-sm">
+            <div class="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2">
+                <div class="flex items-center gap-2 font-medium">
+                    <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
+                    <span>Eltern-Modus aktiv: Zinsen gutschreiben, Aufgaben bearbeiten & Zyklen starten.</span>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="openSettingsModal()" class="text-xs font-semibold underline">Einstellungen</button>
+                    <span class="opacity-50">|</span>
+                    <button onclick="toggleParentMode()" class="text-xs font-bold px-2.5 py-0.5 rounded-lg bg-black/20 hover:bg-black/30">Sperren</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Hauptinhalt -->
+        <main class="max-w-5xl mx-auto px-4 sm:px-6 pt-6 space-y-6">
+
+            <!-- Sektion 1: Die 3 Geldtöpfe -->
+            <section aria-label="Die drei Geldtöpfe">
+                <div class="flex items-center justify-between text-xs mb-2 px-1">
+                    <span id="pots-section-title" class="font-bold text-zinc-300">Fabios 3 Geldtöpfe</span>
+                    <span id="split-badge-summary" class="text-zinc-400">50% Ausgeben · 40% Sparen · 10% Spenden</span>
+                </div>
+                <div id="split-bar-track" class="w-full h-2 rounded-full bg-zinc-900 overflow-hidden flex gap-0.5 mb-4">
+                    <div id="split-bar-spend" class="bg-emerald-500 transition-all duration-500" style="width: 50%"></div>
+                    <div id="split-bar-save" class="bg-orange-500 transition-all duration-500" style="width: 40%"></div>
+                    <div id="split-bar-give" class="bg-amber-300 transition-all duration-500" style="width: 10%"></div>
+                </div>
+
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <!-- Topf 1: Ausgeben -->
+                    <div id="card-spend" class="glass-card rounded-3xl p-5 border border-zinc-800/90 transition-all flex flex-col justify-between">
+                        <div class="flex items-start justify-between">
+                            <div>
+                                <span id="label-spend" class="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400">
+                                    <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+                                    Ausgeben (<span id="pct-spend-display">50</span>%)
+                                </span>
+                                <div id="balance-spend" class="font-display font-extrabold text-3xl text-white mt-1.5 tracking-tight">0,00 €</div>
+                                <p id="sub-spend" class="text-[11px] text-zinc-500 mt-0.5">Für Wünsche & Spielsachen</p>
+                            </div>
+                            <div id="icon-box-spend" class="w-11 h-11 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 flex items-center justify-center">
+                                <i data-lucide="shopping-bag" class="w-5 h-5"></i>
+                            </div>
+                        </div>
+                        <button id="btn-payout-spend" onclick="openPayoutModal('spend')" class="mt-4 w-full py-2 px-3 rounded-xl bg-zinc-900 hover:bg-emerald-500/15 border border-zinc-800 text-zinc-300 font-semibold text-xs transition-colors flex items-center justify-center gap-1.5">
+                            <i data-lucide="arrow-up-right" class="w-3.5 h-3.5"></i> Etwas kaufen
+                        </button>
+                    </div>
+
+                    <!-- Topf 2: Sparen (Hero-Karte) -->
+                    <div id="card-save" class="glass-card rounded-3xl p-5 border border-orange-500/50 hero-glow flex flex-col justify-between relative overflow-hidden">
+                        <div id="save-glow-orb" class="absolute -right-8 -top-8 w-28 h-28 rounded-full bg-orange-500/15 blur-2xl pointer-events-none"></div>
+                        <div class="relative flex items-start justify-between">
+                            <div>
+                                <span id="label-save" class="inline-flex items-center gap-1.5 text-xs font-bold text-orange-400">
+                                    <span id="save-pulse-dot" class="w-2 h-2 rounded-full bg-orange-500 animate-pulse"></span>
+                                    Sparen (<span id="pct-save-display">40</span>%)
+                                </span>
+                                <div id="balance-save" class="font-display font-extrabold text-3xl text-white mt-1.5 tracking-tight">0,00 €</div>
+                                <p id="sub-save" class="text-[11px] text-orange-300/90 font-semibold mt-0.5 flex items-center gap-1">
+                                    <i data-lucide="trending-up" class="w-3 h-3"></i>
+                                    <span>+<span id="interest-rate-display">5</span>% Zinsen/Monat</span>
+                                </p>
+                            </div>
+                            <div id="icon-box-save" class="w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 text-zinc-950 flex items-center justify-center shadow-md">
+                                <i data-lucide="piggy-bank" class="w-5 h-5 stroke-[2.2]"></i>
+                            </div>
+                        </div>
+                        <div class="relative mt-4">
+                            <!-- Kinder-Ansicht: rein informative Zins-Vorschau -->
+                            <div id="save-interest-child-info" class="w-full py-2 px-3 rounded-xl bg-orange-500/10 border border-orange-500/25 text-orange-200 text-xs font-medium flex items-center justify-between">
+                                <span class="flex items-center gap-1.5">
+                                    <i data-lucide="sparkles" class="w-3.5 h-3.5"></i>
+                                    <span>Nächster Zins-Bonus:</span>
+                                </span>
+                                <span id="next-interest-badge" class="font-display font-bold">+0,00 €</span>
+                            </div>
+                            <!-- Eltern-Ansicht: Button zur Zinsgutschrift -->
+                            <button id="save-interest-parent-btn" onclick="applyMonthlyInterest()" class="hidden w-full py-2 px-3 rounded-xl bg-gradient-to-r from-orange-500 to-amber-500 text-zinc-950 font-bold text-xs transition-all flex items-center justify-center gap-1.5 shadow-md">
+                                <i data-lucide="coins" class="w-4 h-4"></i>
+                                <span>Zinsen gutschreiben (<span id="interest-btn-amount">+0,00 €</span>)</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Topf 3: Spenden -->
+                    <div id="card-give" class="glass-card rounded-3xl p-5 border border-zinc-800/90 transition-all flex flex-col justify-between">
+                        <div class="flex items-start justify-between">
+                            <div>
+                                <span id="label-give" class="inline-flex items-center gap-1.5 text-xs font-bold text-amber-300">
+                                    <span class="w-2 h-2 rounded-full bg-amber-300"></span>
+                                    Spenden (<span id="pct-give-display">10</span>%)
+                                </span>
+                                <div id="balance-give" class="font-display font-extrabold text-3xl text-white mt-1.5 tracking-tight">0,00 €</div>
+                                <p id="sub-give" class="text-[11px] text-zinc-500 mt-0.5">Für Tiere, Umwelt & Hilfe</p>
+                            </div>
+                            <div id="icon-box-give" class="w-11 h-11 rounded-2xl bg-amber-400/10 border border-amber-400/25 text-amber-300 flex items-center justify-center">
+                                <i data-lucide="heart-handshake" class="w-5 h-5"></i>
+                            </div>
+                        </div>
+                        <button id="btn-payout-give" onclick="openPayoutModal('give')" class="mt-4 w-full py-2 px-3 rounded-xl bg-zinc-900 hover:bg-amber-400/15 border border-zinc-800 text-zinc-300 font-semibold text-xs transition-colors flex items-center justify-center gap-1.5">
+                            <i data-lucide="gift" class="w-3.5 h-3.5"></i> Spende übergeben
+                        </button>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Sektion 2: Haupt-Ansichtsumschalter -->
+            <div id="view-switcher-bar" class="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-800/80">
+                <div id="view-tabs-container" class="inline-flex p-1 rounded-2xl bg-zinc-900 border border-zinc-800">
+                    <button id="view-tab-missions" onclick="switchMainView('missions')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 bg-orange-500 text-zinc-950 shadow-sm">
+                        <i data-lucide="sparkles" class="w-4 h-4"></i>
+                        <span id="view-tab-missions-label">Aufgaben & Boni</span>
+                    </button>
+                    <button id="view-tab-stats" onclick="switchMainView('stats')" class="px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 text-zinc-400 hover:text-white">
+                        <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+                        <span>Zins-Grafik & Verlauf</span>
+                    </button>
+                </div>
+
+                <button id="new-task-btn" onclick="requestParentAction(() => openTaskModal())" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 border border-orange-500/40 text-orange-400 text-xs sm:text-sm font-bold transition-all">
+                    <i data-lucide="plus" class="w-4 h-4"></i> Neue Aufgabe
+                </button>
+            </div>
+
+            <!-- ANSICHT A: AUFGABEN & BONI -->
+            <div id="main-view-missions" class="space-y-6">
+
+                <!-- Kompakte Bonus-Leiste -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <!-- Wochen-Bonus -->
+                    <div id="weekly-bonus-card" class="glass-card rounded-2xl p-4 border border-zinc-800 flex items-center gap-4">
+                        <div id="weekly-bonus-icon" class="w-11 h-11 rounded-2xl bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center shrink-0">
+                            <i data-lucide="trophy" class="w-5 h-5"></i>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center justify-between gap-2">
+                                <span id="weekly-bonus-title" class="font-display font-bold text-sm text-white truncate">Wochen-Combo</span>
+                                <span id="weekly-bonus-badge" class="text-xs font-extrabold text-orange-400">+2,00 €</span>
+                            </div>
+                            <div id="weekly-progress-track" class="w-full h-2.5 bg-zinc-950 rounded-full overflow-hidden my-1.5 border border-zinc-800">
+                                <div id="weekly-progress-bar" class="h-full bg-gradient-to-r from-orange-600 to-amber-400 rounded-full transition-all duration-500" style="width: 0%"></div>
+                            </div>
+                            <div class="flex items-center justify-between text-[11px]">
+                                <span id="weekly-progress-label" class="text-zinc-400">0/0 Tages- & Wochentasks</span>
+                                <span id="weekly-bonus-status" class="font-semibold text-zinc-400">0%</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Monats-Bonus -->
+                    <div id="monthly-bonus-card" class="glass-card rounded-2xl p-4 border border-zinc-800 flex items-center gap-4">
+                        <div id="monthly-bonus-icon" class="w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0">
+                            <i data-lucide="crown" class="w-5 h-5"></i>
+                        </div>
+                        <div class="flex-1 min-w-0">
+                            <div class="flex items-center justify-between gap-2">
+                                <span id="monthly-bonus-title" class="font-display font-bold text-sm text-white truncate">Monats-Champion</span>
+                                <span id="monthly-bonus-badge" class="text-xs font-extrabold text-amber-300">+5,00 €</span>
+                            </div>
+                            <div id="monthly-progress-track" class="w-full h-2.5 bg-zinc-950 rounded-full overflow-hidden my-1.5 border border-zinc-800">
+                                <div id="monthly-progress-bar" class="h-full bg-gradient-to-r from-orange-500 to-yellow-300 rounded-full transition-all duration-500" style="width: 0%"></div>
+                            </div>
+                            <div class="flex items-center justify-between text-[11px]">
+                                <span id="monthly-progress-label" class="text-zinc-400">0/0 Monatstasks</span>
+                                <span id="monthly-bonus-status" class="font-semibold text-zinc-400">0%</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Aufgaben-Container mit übersichtlichen Kategorie-Tabs -->
+                <div id="tasks-box" class="glass-card rounded-3xl border border-zinc-800 overflow-hidden">
+                    <!-- Tab-Header -->
+                    <div id="tasks-tab-header" class="p-4 sm:px-6 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3 bg-zinc-950/50">
+                        <div class="flex items-center gap-1.5 sm:gap-2">
+                            <button id="freq-tab-daily" onclick="switchTaskTab('daily')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2">
+                                <i data-lucide="sun" class="w-4 h-4"></i>
+                                <span>Täglich</span>
+                                <span id="count-daily" class="text-[11px] px-1.5 py-0.5 rounded-md">0/0</span>
+                            </button>
+                            <button id="freq-tab-weekly" onclick="switchTaskTab('weekly')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2">
+                                <i data-lucide="calendar-days" class="w-4 h-4"></i>
+                                <span>Wöchentlich</span>
+                                <span id="count-weekly" class="text-[11px] px-1.5 py-0.5 rounded-md">0/0</span>
+                            </button>
+                            <button id="freq-tab-monthly" onclick="switchTaskTab('monthly')" class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2">
+                                <i data-lucide="calendar-range" class="w-4 h-4"></i>
+                                <span>Monatlich</span>
+                                <span id="count-monthly" class="text-[11px] px-1.5 py-0.5 rounded-md">0/0</span>
+                            </button>
+                        </div>
+
+                        <!-- Reset-Button für den gerade gewählten Tab (Eltern-PIN geschützt) -->
+                        <button id="reset-current-tab-btn" onclick="resetCurrentTabCycle()" class="text-xs font-semibold px-3 py-1.5 rounded-xl transition-colors flex items-center gap-1.5">
+                            <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                            <span id="reset-current-tab-label">Neuer Tag</span>
+                        </button>
+                    </div>
+
+                    <!-- Aufgabenliste des aktiven Tabs -->
+                    <div id="active-tasks-list" class="p-4 sm:p-6 space-y-3">
+                        <!-- Dynamisch befüllt -->
+                    </div>
+                </div>
+            </div>
+
+            <!-- ANSICHT B: STATISTIK, ZINSESZINS & KONTOAUSZUG -->
+            <div id="main-view-stats" class="hidden space-y-6">
+                <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+                    <!-- Chart 1: Aktuelle Topf-Verteilung (Donut) -->
+                    <div id="chart-card-1" class="lg:col-span-5 glass-card rounded-3xl p-6 border border-zinc-800 flex flex-col justify-between">
+                        <div>
+                            <h3 id="chart-title-1" class="font-display font-bold text-white text-base flex items-center gap-2">
+                                <i data-lucide="pie-chart" id="chart-icon-1" class="w-5 h-5 text-orange-500"></i>
+                                Aufteilung der Töpfe
+                            </h3>
+                            <p id="chart-sub-1" class="text-xs text-zinc-400 mt-0.5">Aktuelles Guthaben im Vergleich</p>
+                        </div>
+                        <div class="relative h-56 my-4 flex items-center justify-center">
+                            <canvas id="potsChart"></canvas>
+                        </div>
+                        <div id="chart-legend-grid" class="grid grid-cols-3 gap-2 pt-3 border-t border-zinc-800 text-center text-xs">
+                            <div id="legend-box-spend" class="p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+                                <span id="legend-lbl-spend" class="block text-emerald-400 font-semibold">Ausgeben</span>
+                                <span id="chart-legend-spend" class="font-display font-bold text-white text-sm">0,00 €</span>
+                            </div>
+                            <div id="legend-box-save" class="p-2 rounded-xl bg-orange-500/10 border border-orange-500/30">
+                                <span id="legend-lbl-save" class="block text-orange-400 font-semibold">Sparen</span>
+                                <span id="chart-legend-save" class="font-display font-bold text-white text-sm">0,00 €</span>
+                            </div>
+                            <div id="legend-box-give" class="p-2 rounded-xl bg-amber-400/10 border border-amber-400/20">
+                                <span id="legend-lbl-give" class="block text-amber-300 font-semibold">Spenden</span>
+                                <span id="chart-legend-give" class="font-display font-bold text-white text-sm">0,00 €</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Chart 2: Zinseszins-Vorschau (12 Monate) -->
+                    <div id="chart-card-2" class="lg:col-span-7 glass-card rounded-3xl p-6 border border-zinc-800 flex flex-col justify-between">
+                        <div class="flex flex-wrap items-start justify-between gap-2">
+                            <div>
+                                <h3 id="chart-title-2" class="font-display font-bold text-white text-base flex items-center gap-2">
+                                    <i data-lucide="line-chart" id="chart-icon-2" class="w-5 h-5 text-orange-500"></i>
+                                    Zinseszins-Kurve (12 Monate)
+                                </h3>
+                                <p id="chart-sub-2" class="text-xs text-zinc-400 mt-0.5">Wachstum bei <span id="chart-rate-label" class="font-semibold text-orange-400">5%</span> Zinsen pro Monat</p>
+                            </div>
+                            <div id="projection-pill" class="flex items-center gap-2 text-xs bg-orange-500/15 border border-orange-500/30 text-orange-300 px-3 py-1.5 rounded-xl font-semibold">
+                                <span>In 1 Jahr ca.:</span>
+                                <span id="one-year-projection" class="font-display font-extrabold text-sm text-white">0,00 €</span>
+                            </div>
+                        </div>
+                        <div class="relative h-60 mt-4">
+                            <canvas id="growthChart"></canvas>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Letzte Aktivitäten / Kontoauszug -->
+                <div id="history-card" class="glass-card rounded-3xl p-6 border border-zinc-800">
+                    <div class="flex items-center justify-between mb-4">
+                        <div>
+                            <h3 id="history-title" class="font-display font-bold text-white text-base flex items-center gap-2">
+                                <i data-lucide="history" id="history-icon" class="w-5 h-5 text-orange-500"></i>
+                                Letzte Buchungen & Zinsen
+                            </h3>
+                            <p id="history-sub" class="text-xs text-zinc-400">Alle erledigten Aufgaben, Boni, Zinsgutschriften und Auszahlungen</p>
+                        </div>
+                        <button onclick="requestParentAction(clearHistory)" class="text-xs opacity-70 hover:opacity-100 font-medium">Verlauf leeren</button>
+                    </div>
+                    <div id="activity-log" class="divide-y divide-zinc-800/80 max-h-72 overflow-y-auto pr-1">
+                        <!-- Dynamisch befüllt -->
+                    </div>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <!-- MODAL 0: Eltern-PIN Abfrage -->
+    <div id="pin-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-zinc-900 text-white rounded-3xl max-w-xs w-full p-6 shadow-2xl border border-orange-500/30">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+                <h3 class="font-display font-bold text-base text-white flex items-center gap-2">
+                    <i data-lucide="shield-alert" class="w-5 h-5 text-orange-500"></i>
+                    Eltern-PIN erforderlich
+                </h3>
+                <button onclick="closePinModal()" class="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-800 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="submitPin(event)" class="mt-4 space-y-4">
+                <p class="text-xs text-zinc-400">Bitte gib die Eltern-PIN ein, um den Eltern-Modus freizuschalten (Standard: <span class="font-semibold text-zinc-200">1234</span>).</p>
+                <div>
+                    <input type="password" id="pin-input" inputmode="numeric" maxlength="8" required placeholder="••••" class="w-full px-4 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-center font-display font-bold text-lg tracking-widest">
+                    <p id="pin-error" class="hidden text-xs font-semibold text-orange-400 mt-1.5 text-center">Falsche PIN. Bitte erneut versuchen.</p>
+                </div>
+                <div class="flex items-center justify-end gap-2">
+                    <button type="button" onclick="closePinModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-zinc-400 hover:bg-zinc-800">Abbrechen</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-orange-500 hover:bg-orange-400 text-zinc-950 shadow-sm">Entsperren</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 1: Aufgabe erstellen / bearbeiten -->
+    <div id="task-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-zinc-900 text-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-zinc-800">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+                <h3 id="task-modal-title" class="font-display font-bold text-lg text-white">Neue Aufgabe anlegen</h3>
+                <button onclick="closeTaskModal()" class="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-800 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form id="task-form" onsubmit="saveTask(event)" class="mt-4 space-y-4">
+                <input type="hidden" id="task-id">
+                <div>
+                    <label class="block text-xs font-semibold text-zinc-300 mb-1">Aufgaben-Titel</label>
+                    <input type="text" id="task-title" required placeholder="z. B. Zimmer aufräumen" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-zinc-300 mb-1">Kategorie / Rhythmus</label>
+                        <select id="task-frequency" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm">
+                            <option value="daily">Tagestask (Täglich)</option>
+                            <option value="weekly">Wochentask (1x/Woche)</option>
+                            <option value="monthly">Monatstask (1x/Monat)</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-zinc-300 mb-1">Belohnung (€)</label>
+                        <input type="number" id="task-reward" step="0.10" min="0.10" max="500" required placeholder="1.00" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm">
+                    </div>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-zinc-300 mb-1">Passendes Emoji / Icon</label>
+                    <div class="flex flex-wrap gap-2" id="emoji-picker">
+                        <button type="button" onclick="selectEmoji('🛏️')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">🛏️</button>
+                        <button type="button" onclick="selectEmoji('🧸')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">🧸</button>
+                        <button type="button" onclick="selectEmoji('🦷')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">🦷</button>
+                        <button type="button" onclick="selectEmoji('📚')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">📚</button>
+                        <button type="button" onclick="selectEmoji('🧹')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">🧹</button>
+                        <button type="button" onclick="selectEmoji('👟')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">👟</button>
+                        <button type="button" onclick="selectEmoji('🍽️')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">🍽️</button>
+                        <button type="button" onclick="selectEmoji('🦄')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">🦄</button>
+                        <button type="button" onclick="selectEmoji('🏎️')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">🏎️</button>
+                        <button type="button" onclick="selectEmoji('🌟')" class="emoji-btn w-9 h-9 rounded-xl bg-zinc-950 border border-zinc-700 text-lg flex items-center justify-center">🌟</button>
+                    </div>
+                    <input type="hidden" id="task-emoji" value="🌟">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-zinc-300 mb-1">Kurze Beschreibung (optional)</label>
+                    <input type="text" id="task-desc" placeholder="z. B. Decke ordentlich glattziehen" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm">
+                </div>
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" onclick="closeTaskModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-zinc-400 hover:bg-zinc-800">Abbrechen</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-orange-500 hover:bg-orange-400 text-zinc-950 shadow-sm">Speichern</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 2: Einstellungen (für das aktuell ausgewählte Kind, Eltern-PIN & Familien-Passwort) -->
+    <div id="settings-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <div class="bg-zinc-900 text-white rounded-3xl max-w-lg w-full p-6 shadow-2xl border border-zinc-800 my-8">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+                <h3 id="settings-modal-title" class="font-display font-bold text-lg text-white flex items-center gap-2">
+                    <i data-lucide="sliders-horizontal" class="w-5 h-5 text-orange-500"></i>
+                    Einstellungen für Fabio
+                </h3>
+                <button onclick="closeSettingsModal()" class="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-800 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form onsubmit="saveSettings(event)" class="mt-4 space-y-5">
+                <!-- Name, Familien-Passwort & Eltern-PIN -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-zinc-300 mb-1">Name des Kindes</label>
+                        <input type="text" id="set-child-name" required class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white text-sm focus:outline-none focus:ring-2 focus:ring-orange-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-zinc-300 mb-1">Seiten-Passwort</label>
+                        <input type="text" id="set-site-password" minlength="4" required placeholder="familie2026" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white text-sm font-mono focus:outline-none focus:ring-2 focus:ring-orange-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-zinc-300 mb-1">Eltern-PIN</label>
+                        <input type="text" id="set-parent-pin" pattern="[0-9]{4,8}" maxlength="8" required placeholder="1234" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white text-sm font-mono focus:outline-none focus:ring-2 focus:ring-orange-500">
+                    </div>
+                </div>
+
+                <!-- 3-Töpfe Verteilung -->
+                <div class="p-4 rounded-2xl bg-zinc-950 border border-zinc-800 space-y-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold uppercase tracking-wider text-zinc-400">Aufteilung auf die 3 Töpfe</span>
+                        <span id="split-sum-indicator" class="text-xs font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400">Summe: 100%</span>
+                    </div>
+
+                    <!-- Schnellwahl-Presets -->
+                    <div class="flex flex-wrap gap-2">
+                        <button type="button" onclick="applySplitPreset(50, 40, 10)" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 hover:border-orange-500 text-zinc-200">Klassisch (50/40/10)</button>
+                        <button type="button" onclick="applySplitPreset(34, 33, 33)" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 hover:border-orange-500 text-zinc-200">Gleichmäßig (34/33/33)</button>
+                        <button type="button" onclick="applySplitPreset(40, 50, 10)" class="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 hover:border-orange-500 text-zinc-200">Sparfuchs (40/50/10)</button>
+                    </div>
+
+                    <!-- Slider Ausgeben -->
+                    <div>
+                        <div class="flex justify-between text-xs font-semibold mb-1">
+                            <span class="text-emerald-400">Ausgeben</span>
+                            <span id="set-spend-val" class="text-emerald-400">50%</span>
+                        </div>
+                        <input type="range" id="set-spend" min="0" max="100" value="50" oninput="handleSplitSlider('spend')" class="w-full text-emerald-500 bg-emerald-950 rounded-lg">
+                    </div>
+
+                    <!-- Slider Sparen -->
+                    <div>
+                        <div class="flex justify-between text-xs font-semibold mb-1">
+                            <span class="text-orange-400">Sparen</span>
+                            <span id="set-save-val" class="text-orange-400">40%</span>
+                        </div>
+                        <input type="range" id="set-save" min="0" max="100" value="40" oninput="handleSplitSlider('save')" class="w-full text-orange-500 bg-orange-950 rounded-lg">
+                    </div>
+
+                    <!-- Slider Spenden -->
+                    <div>
+                        <div class="flex justify-between text-xs font-semibold mb-1">
+                            <span class="text-amber-300">Spenden</span>
+                            <span id="set-give-val" class="text-amber-300">10%</span>
+                        </div>
+                        <input type="range" id="set-give" min="0" max="100" value="10" oninput="handleSplitSlider('give')" class="w-full text-amber-400 bg-amber-950 rounded-lg">
+                    </div>
+                </div>
+
+                <!-- Zinsen & Boni -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold text-zinc-300 mb-1">Monatszins Sparen (%)</label>
+                        <input type="number" id="set-interest" step="0.5" min="0" max="50" required class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-zinc-300 mb-1">Wochen-Bonus (€)</label>
+                        <input type="number" id="set-weekly-bonus" step="0.50" min="0" max="100" required class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-zinc-300 mb-1">Monats-Bonus (€)</label>
+                        <input type="number" id="set-monthly-bonus" step="0.50" min="0" max="200" required class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-white text-sm">
+                    </div>
+                </div>
+
+                <!-- Demo-Reset -->
+                <div class="pt-3 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-2">
+                    <button type="button" onclick="resetToDemoData()" class="text-xs font-semibold text-orange-400 hover:text-orange-300 underline">
+                        Alle Beispieldaten (Fabio & Selma) zurücksetzen
+                    </button>
+                    <div class="flex items-center gap-2">
+                        <button type="button" onclick="closeSettingsModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-zinc-400 hover:bg-zinc-800">Abbrechen</button>
+                        <button type="submit" id="save-settings-btn" class="px-5 py-2 rounded-xl text-sm font-bold bg-orange-500 hover:bg-orange-400 text-zinc-950 shadow-sm">Speichern</button>
+                    </div>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- MODAL 3: Auszahlen / Spenden -->
+    <div id="payout-modal" class="fixed inset-0 z-50 hidden bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-zinc-900 text-white rounded-3xl max-w-sm w-full p-6 shadow-2xl border border-zinc-800">
+            <div class="flex items-center justify-between pb-3 border-b border-zinc-800">
+                <h3 id="payout-modal-title" class="font-display font-bold text-lg text-white">Betrag auszahlen</h3>
+                <button onclick="closePayoutModal()" class="p-1.5 rounded-xl text-zinc-400 hover:bg-zinc-800 hover:text-white">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <form onsubmit="confirmPayout(event)" class="mt-4 space-y-4">
+                <input type="hidden" id="payout-pot">
+                <div class="p-3 rounded-2xl bg-zinc-950 border border-zinc-800 flex items-center justify-between text-sm">
+                    <span class="text-zinc-400">Verfügbar im Topf:</span>
+                    <span id="payout-available" class="font-display font-bold text-white">0,00 €</span>
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-zinc-300 mb-1">Betrag (€)</label>
+                    <input type="number" id="payout-amount" step="0.10" min="0.10" required placeholder="2.50" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-zinc-300 mb-1">Wofür? (Notiz)</label>
+                    <input type="text" id="payout-note" required placeholder="z. B. Eis, Stickerheft oder Spielzeug" class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-white focus:outline-none focus:ring-2 focus:ring-orange-500 text-sm">
+                </div>
+                <div class="pt-2 flex items-center justify-end gap-2">
+                    <button type="button" onclick="closePayoutModal()" class="px-4 py-2 rounded-xl text-sm font-semibold text-zinc-400 hover:bg-zinc-800">Abbrechen</button>
+                    <button type="submit" class="px-5 py-2 rounded-xl text-sm font-bold bg-orange-500 hover:bg-orange-400 text-zinc-950 shadow-sm">Bestätigen</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // --- STANDARDDATEN FÜR FABIO (10) & SELMA (6) ---
+        const STORAGE_KEY = 'taschengeld_dashboard_kids_v2';
+        const SITE_AUTH_KEY = 'taschengeld_site_unlocked_v1';
+
+        const defaultState = {
+            sitePassword: 'familie2026',
+            parentPin: '1234',
+            parentMode: false,
+            activeChildId: 'fabio',
+            children: {
+                fabio: {
+                    id: 'fabio',
+                    name: 'Fabio',
+                    age: 10,
+                    theme: 'fabio', // Schwarz & Orange
+                    balances: { spend: 0, save: 0, give: 0 },
+                    split: { spend: 50, save: 40, give: 10 },
+                    interestRate: 5.0,
+                    bonuses: {
+                        weeklyAmount: 2.00,
+                        weeklyClaimed: false,
+                        monthlyAmount: 5.00,
+                        monthlyClaimed: false
+                    },
+                    tasks: [
+                        { id: 'f1', title: 'Bett morgens machen', desc: 'Decke aufschütteln & Kissen richten', frequency: 'daily', reward: 0.50, emoji: '🛏️', completed: false },
+                        { id: 'f2', title: 'Zähne putzen & Bad aufräumen', desc: 'Morgens und abends ohne Erinnern', frequency: 'daily', reward: 0.50, emoji: '🦷', completed: false },
+                        { id: 'f3', title: '15 Minuten lesen oder üben', desc: 'Buch lesen oder Kopfrechnen', frequency: 'daily', reward: 0.50, emoji: '📚', completed: false },
+                        { id: 'f4', title: 'Kinderzimmer saugen & aufräumen', desc: 'Boden frei machen und staubsaugen', frequency: 'weekly', reward: 2.00, emoji: '🧹', completed: false },
+                        { id: 'f5', title: 'Müll & Altpapier rausbringen', desc: 'Tonnen vor die Tür bringen', frequency: 'weekly', reward: 1.50, emoji: '🗑️', completed: false },
+                        { id: 'f6', title: 'Spülmaschine ausräumen helfen', desc: 'Geschirr ordentlich einräumen', frequency: 'weekly', reward: 1.50, emoji: '🍽️', completed: false },
+                        { id: 'f7', title: 'Auto waschen oder Fenster putzen helfen', desc: 'Gemeinsam mit Mama oder Papa', frequency: 'monthly', reward: 5.00, emoji: '🏎️', completed: false },
+                        { id: 'f8', title: 'Kleiderschrank & Spielzeug sortieren', desc: 'Dinge aussortieren, die gespendet werden können', frequency: 'monthly', reward: 4.00, emoji: '🔥', completed: false }
+                    ],
+                    history: []
+                },
+                selma: {
+                    id: 'selma',
+                    name: 'Selma',
+                    age: 6,
+                    theme: 'selma', // Hellgelb & Zartrosa
+                    balances: { spend: 0, save: 0, give: 0 },
+                    split: { spend: 50, save: 40, give: 10 },
+                    interestRate: 5.0,
+                    bonuses: {
+                        weeklyAmount: 1.50,
+                        weeklyClaimed: false,
+                        monthlyAmount: 3.00,
+                        monthlyClaimed: false
+                    },
+                    tasks: [
+                        { id: 's1', title: 'Kuscheltiere & Bett ordentlich machen', desc: 'Kissen und Decke schön hinlegen', frequency: 'daily', reward: 0.30, emoji: '🧸', completed: false },
+                        { id: 's2', title: 'Zähne putzen & Gesicht waschen', desc: 'Morgens und abends mit Zahnputzuhr', frequency: 'daily', reward: 0.30, emoji: '🦷', completed: false },
+                        { id: 's3', title: 'Schuhe & Jacke ordentlich wegräumen', desc: 'Nach dem Nachhausekommen ins Regal', frequency: 'daily', reward: 0.30, emoji: '👟', completed: false },
+                        { id: 's4', title: 'Spielsachen & Stifte aufräumen', desc: 'Alles wieder in die bunten Kisten legen', frequency: 'weekly', reward: 1.00, emoji: '🦄', completed: false },
+                        { id: 's5', title: 'Beim Tischdecken helfen', desc: 'Servietten und Besteck für alle hinlegen', frequency: 'weekly', reward: 1.00, emoji: '🍽️', completed: false },
+                        { id: 's6', title: 'Vorschul-Rätsel oder Malbild fertigmachen', desc: 'Mit Schwung und bunten Farben', frequency: 'weekly', reward: 1.00, emoji: '🎨', completed: false },
+                        { id: 's7', title: 'Bücherregal sortieren & Vorlesebuch aussuchen', desc: 'Gemeinsam mit Mama oder Papa', frequency: 'monthly', reward: 2.50, emoji: '📚', completed: false },
+                        { id: 's8', title: 'Spielsachen zum Verschenken aussuchen', desc: 'Für andere Kinder, die sich darüber freuen', frequency: 'monthly', reward: 2.50, emoji: '🌟', completed: false }
+                    ],
+                    history: []
+                }
+            }
+        };
+
+        let state = loadState();
+        let activeMainView = 'missions';
+        let activeTaskTab = 'daily';
+        let potsChartInstance = null;
+        let growthChartInstance = null;
+        let pendingParentCallback = null;
+
+        // --- SEITEN-PASSWORTSCHUTZ LOGIK ---
+        function isSiteUnlocked() {
+            const expected = state.sitePassword || 'familie2026';
+            const savedLocal = localStorage.getItem(SITE_AUTH_KEY);
+            const savedSession = sessionStorage.getItem(SITE_AUTH_KEY);
+            return savedLocal === expected || savedSession === expected;
+        }
+
+        function checkSiteLock() {
+            const lockScreen = document.getElementById('site-lock-screen');
+            const appWrapper = document.getElementById('protected-app-wrapper');
+            if (isSiteUnlocked()) {
+                lockScreen.classList.add('hidden');
+                appWrapper.classList.remove('hidden');
+                renderAll();
+            } else {
+                lockScreen.classList.remove('hidden');
+                appWrapper.classList.add('hidden');
+                lucide.createIcons();
+                setTimeout(() => {
+                    const inp = document.getElementById('site-password-input');
+                    if (inp) inp.focus();
+                }, 50);
+            }
+        }
+
+        function unlockSite(e) {
+            e.preventDefault();
+            const input = document.getElementById('site-password-input');
+            const errorEl = document.getElementById('site-password-error');
+            const remember = document.getElementById('site-remember-me').checked;
+            const entered = input.value.trim();
+            const expected = state.sitePassword || 'familie2026';
+
+            if (entered === expected) {
+                errorEl.classList.add('hidden');
+                input.value = '';
+                if (remember) {
+                    localStorage.setItem(SITE_AUTH_KEY, expected);
+                } else {
+                    sessionStorage.setItem(SITE_AUTH_KEY, expected);
+                }
+                checkSiteLock();
+            } else {
+                errorEl.classList.remove('hidden');
+                input.select();
+            }
+        }
+
+        function lockSite() {
+            localStorage.removeItem(SITE_AUTH_KEY);
+            sessionStorage.removeItem(SITE_AUTH_KEY);
+            state.parentMode = false;
+            checkSiteLock();
+        }
+
+        function getActiveChild() {
+            return state.children[state.activeChildId] || state.children.fabio;
+        }
+
+        function loadState() {
+            try {
+                const raw = localStorage.getItem(STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    if (parsed && parsed.children && parsed.children.fabio && parsed.children.selma) {
+                        if (!parsed.parentPin) parsed.parentPin = '1234';
+                        if (!parsed.sitePassword) parsed.sitePassword = 'familie2026';
+                        return parsed;
+                    }
+                }
+            } catch (e) {
+                console.error('Fehler beim Laden:', e);
+            }
+            return JSON.parse(JSON.stringify(defaultState));
+        }
+
+        function saveState() {
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {
+                console.error('Fehler beim Speichern:', e);
+            }
+            if (typeof window.pushStateToCloud === 'function') {
+                window.pushStateToCloud();
+            }
+        }
+
+        window.getDashboardState = function() {
+            return state;
+        };
+
+        window.applyRemoteState = function(remoteState) {
+            if (!remoteState || !remoteState.children) return;
+            const currentParentMode = state.parentMode;
+            const currentActiveChild = state.activeChildId;
+            state = {
+                ...defaultState,
+                ...remoteState,
+                parentMode: currentParentMode,
+                activeChildId: currentActiveChild
+            };
+            try {
+                localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {}
+            checkSiteLock();
+        };
+
+        window.updateSyncBadge = function(status) {
+            const dot = document.getElementById('sync-dot');
+            const label = document.getElementById('sync-label');
+            if (!dot || !label) return;
+            const isSelma = state.activeChildId === 'selma';
+            if (status === 'connected') {
+                dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-500';
+                label.textContent = 'Cloud-Sync aktiv';
+                label.className = isSelma ? 'text-emerald-700 font-semibold' : 'text-emerald-400';
+            } else if (status === 'syncing') {
+                dot.className = 'w-1.5 h-1.5 rounded-full bg-pink-500 animate-ping';
+                label.textContent = 'Speichert...';
+                label.className = isSelma ? 'text-pink-600 font-semibold' : 'text-orange-400';
+            } else if (status === 'error') {
+                dot.className = 'w-1.5 h-1.5 rounded-full bg-red-500';
+                label.textContent = 'Sync-Fehler';
+                label.className = 'text-red-500';
+            } else {
+                dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-500';
+                label.textContent = 'Lokal gespeichert';
+                label.className = isSelma ? 'text-pink-700/70' : 'text-zinc-400';
+            }
+        };
+
+        // --- KIND WECHSELN & THEME ANWENDEN ---
+        function switchChild(childId) {
+            if (!state.children[childId]) return;
+            state.activeChildId = childId;
+            if (potsChartInstance) { potsChartInstance.destroy(); potsChartInstance = null; }
+            if (growthChartInstance) { growthChartInstance.destroy(); growthChartInstance = null; }
+            saveState();
+            renderAll();
+        }
+
+        function applyChildTheme() {
+            const child = getActiveChild();
+            const isSelma = child.id === 'selma';
+
+            document.body.classList.toggle('theme-selma', isSelma);
+            document.body.classList.toggle('theme-fabio', !isSelma);
+
+            // Header & Navigation
+            const header = document.getElementById('main-header');
+            const brandBox = document.getElementById('brand-icon-box');
+            const brandIcon = document.getElementById('brand-icon');
+            const headerTitle = document.getElementById('header-title');
+            const switcherBox = document.getElementById('child-switcher-box');
+            const btnFabio = document.getElementById('switch-fabio-btn');
+            const btnSelma = document.getElementById('switch-selma-btn');
+            const balPill = document.getElementById('header-balance-pill');
+            const balLabel = document.getElementById('header-balance-label');
+            const balVal = document.getElementById('header-total-balance');
+            const parentBtn = document.getElementById('toggle-parent-mode');
+            const parentIcon = document.getElementById('parent-mode-icon');
+            const settingsBtn = document.getElementById('open-settings-btn');
+            const lockSiteBtn = document.getElementById('lock-site-btn');
+            const parentBanner = document.getElementById('parent-banner');
+
+            if (isSelma) {
+                header.className = 'bg-yellow-50/90 backdrop-blur-md border-b border-pink-200 sticky top-0 z-30 transition-colors duration-300';
+                brandBox.className = 'w-10 h-10 rounded-2xl bg-gradient-to-br from-pink-400 to-amber-300 text-white flex items-center justify-center shadow-md shadow-pink-200';
+                brandIcon.setAttribute('data-lucide', 'sparkles');
+                headerTitle.className = 'font-display font-bold text-base sm:text-lg text-pink-950 leading-tight tracking-tight';
+                headerTitle.textContent = 'Selmas Schatzkiste';
+
+                switcherBox.className = 'order-3 sm:order-2 w-full sm:w-auto flex items-center justify-center p-1 rounded-2xl bg-pink-100/80 border border-pink-200';
+                btnFabio.className = 'flex-1 sm:flex-initial px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 text-pink-800/70 hover:text-pink-950';
+                btnSelma.className = 'flex-1 sm:flex-initial px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-sm';
+
+                balPill.className = 'hidden md:flex items-center gap-2 bg-white/90 px-3.5 py-1.5 rounded-xl border border-pink-200 shadow-xs';
+                balLabel.className = 'text-xs font-medium text-pink-800/70';
+                balVal.className = 'font-display font-bold text-pink-600';
+
+                parentBtn.className = 'flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all border border-pink-200 bg-white text-pink-900 hover:bg-pink-50';
+                parentIcon.className = 'w-4 h-4 text-pink-500';
+                settingsBtn.className = 'p-2 rounded-xl border border-pink-200 bg-white text-pink-700 hover:bg-pink-50 transition-all';
+                lockSiteBtn.className = 'p-2 rounded-xl border border-pink-200 bg-white text-pink-600 hover:bg-pink-50 transition-all';
+                parentBanner.className = `${state.parentMode ? '' : 'hidden '}bg-gradient-to-r from-pink-200 via-yellow-100 to-pink-200 border-b border-pink-300 text-pink-950 px-4 py-2 text-xs sm:text-sm`;
+            } else {
+                header.className = 'bg-zinc-950/90 backdrop-blur-md border-b border-orange-500/20 sticky top-0 z-30 transition-colors duration-300';
+                brandBox.className = 'w-10 h-10 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 text-zinc-950 flex items-center justify-center shadow-lg shadow-orange-950/80';
+                brandIcon.setAttribute('data-lucide', 'flame');
+                headerTitle.className = 'font-display font-extrabold text-sm sm:text-base text-white leading-tight tracking-tight';
+                headerTitle.textContent = `${child.name}s Tresor`;
+
+                switcherBox.className = 'order-3 sm:order-2 w-full sm:w-auto flex items-center justify-center p-1 rounded-2xl bg-zinc-900 border border-zinc-800';
+                btnFabio.className = 'flex-1 sm:flex-initial px-4 py-1.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 bg-orange-500 text-zinc-950 shadow-sm';
+                btnSelma.className = 'flex-1 sm:flex-initial px-4 py-1.5 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center justify-center gap-1.5 text-zinc-400 hover:text-white';
+
+                balPill.className = 'hidden md:flex items-center gap-2 bg-zinc-900/90 px-3 py-1.5 rounded-xl border border-zinc-800';
+                balLabel.className = 'text-xs font-medium text-zinc-400';
+                balVal.className = 'font-display font-extrabold text-orange-400';
+
+                parentBtn.className = 'flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all border border-zinc-800 bg-zinc-900 text-zinc-200 hover:bg-zinc-800';
+                parentIcon.className = 'w-4 h-4 text-orange-500';
+                settingsBtn.className = 'p-2 rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-300 hover:bg-zinc-800 transition-all';
+                lockSiteBtn.className = 'p-2 rounded-xl border border-zinc-800 bg-zinc-900 text-zinc-400 hover:text-white hover:bg-zinc-800 transition-all';
+                parentBanner.className = `${state.parentMode ? '' : 'hidden '}bg-gradient-to-r from-orange-950/90 via-zinc-900 to-orange-950/90 border-b border-orange-500/40 text-orange-100 px-4 py-2 text-xs sm:text-sm`;
+            }
+
+            // Sektion 1: Geldtöpfe
+            document.getElementById('pots-section-title').className = isSelma ? 'font-display font-bold text-sm text-pink-950' : 'font-bold text-zinc-300';
+            document.getElementById('pots-section-title').textContent = isSelma ? `${child.name}s 3 Spardosen ✨` : `${child.name}s 3 Geldtöpfe`;
+            document.getElementById('split-badge-summary').className = isSelma ? 'text-pink-800/75 font-medium' : 'text-zinc-400';
+            document.getElementById('split-bar-track').className = isSelma ? 'w-full h-2.5 rounded-full bg-pink-100 overflow-hidden flex gap-0.5 mb-4 p-0.5' : 'w-full h-2 rounded-full bg-zinc-900 overflow-hidden flex gap-0.5 mb-4';
+
+            document.getElementById('split-bar-spend').className = isSelma ? 'bg-teal-400 rounded-l-full transition-all duration-500' : 'bg-emerald-500 transition-all duration-500';
+            document.getElementById('split-bar-save').className = isSelma ? 'bg-pink-400 transition-all duration-500' : 'bg-orange-500 transition-all duration-500';
+            document.getElementById('split-bar-give').className = isSelma ? 'bg-yellow-400 rounded-r-full transition-all duration-500' : 'bg-amber-300 transition-all duration-500';
+
+            // Topf 1: Ausgeben
+            document.getElementById('card-spend').className = isSelma
+                ? 'glass-card rounded-3xl p-5 border-2 border-teal-200/80 transition-all flex flex-col justify-between'
+                : 'glass-card rounded-3xl p-5 border border-zinc-800/90 hover:border-emerald-500/40 transition-all flex flex-col justify-between';
+            document.getElementById('label-spend').className = isSelma
+                ? 'inline-flex items-center gap-1.5 text-xs font-bold text-teal-600'
+                : 'inline-flex items-center gap-1.5 text-xs font-bold text-emerald-400';
+            document.getElementById('balance-spend').className = isSelma
+                ? 'font-display font-bold text-3xl text-pink-950 mt-1.5 tracking-tight'
+                : 'font-display font-extrabold text-3xl text-white mt-1.5 tracking-tight';
+            document.getElementById('sub-spend').className = isSelma ? 'text-[11px] text-pink-800/60 mt-0.5' : 'text-[11px] text-zinc-500 mt-0.5';
+            document.getElementById('icon-box-spend').className = isSelma
+                ? 'w-11 h-11 rounded-2xl bg-teal-100 border border-teal-200 text-teal-600 flex items-center justify-center'
+                : 'w-11 h-11 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 flex items-center justify-center';
+            document.getElementById('btn-payout-spend').className = isSelma
+                ? 'mt-4 w-full py-2 px-3 rounded-xl bg-teal-50 hover:bg-teal-100 border border-teal-200 text-teal-800 font-bold text-xs transition-colors flex items-center justify-center gap-1.5'
+                : 'mt-4 w-full py-2 px-3 rounded-xl bg-zinc-900 hover:bg-emerald-500/15 border border-zinc-800 hover:border-emerald-500/30 text-zinc-300 hover:text-emerald-300 font-semibold text-xs transition-colors flex items-center justify-center gap-1.5';
+
+            // Topf 2: Sparen (Hero)
+            document.getElementById('card-save').className = isSelma
+                ? 'glass-card rounded-3xl p-5 border-2 border-pink-300 hero-glow flex flex-col justify-between relative overflow-hidden bg-gradient-to-br from-white via-pink-50/60 to-yellow-50/70'
+                : 'glass-card rounded-3xl p-5 border border-orange-500/50 hero-glow flex flex-col justify-between relative overflow-hidden';
+            document.getElementById('save-glow-orb').className = isSelma
+                ? 'absolute -right-8 -top-8 w-28 h-28 rounded-full bg-pink-300/30 blur-2xl pointer-events-none'
+                : 'absolute -right-8 -top-8 w-28 h-28 rounded-full bg-orange-500/15 blur-2xl pointer-events-none';
+            document.getElementById('label-save').className = isSelma
+                ? 'inline-flex items-center gap-1.5 text-xs font-bold text-pink-600'
+                : 'inline-flex items-center gap-1.5 text-xs font-bold text-orange-400';
+            document.getElementById('save-pulse-dot').className = isSelma
+                ? 'w-2 h-2 rounded-full bg-pink-500 animate-pulse'
+                : 'w-2 h-2 rounded-full bg-orange-500 animate-pulse';
+            document.getElementById('balance-save').className = isSelma
+                ? 'font-display font-bold text-3xl text-pink-950 mt-1.5 tracking-tight'
+                : 'font-display font-extrabold text-3xl text-white mt-1.5 tracking-tight';
+            document.getElementById('sub-save').className = isSelma
+                ? 'text-[11px] text-pink-600 font-bold mt-0.5 flex items-center gap-1'
+                : 'text-[11px] text-orange-300/90 font-semibold mt-0.5 flex items-center gap-1';
+            document.getElementById('icon-box-save').className = isSelma
+                ? 'w-11 h-11 rounded-2xl bg-gradient-to-br from-pink-400 to-rose-400 text-white flex items-center justify-center shadow-md shadow-pink-200'
+                : 'w-11 h-11 rounded-2xl bg-gradient-to-br from-orange-500 to-amber-600 text-zinc-950 flex items-center justify-center shadow-md shadow-orange-950';
+            document.getElementById('save-interest-child-info').className = `${state.parentMode ? 'hidden ' : ''}w-full py-2 px-3 rounded-xl text-xs font-semibold flex items-center justify-between ${isSelma ? 'bg-pink-100/80 border border-pink-200 text-pink-900' : 'bg-orange-500/10 border border-orange-500/25 text-orange-200'}`;
+            document.getElementById('save-interest-parent-btn').className = `${state.parentMode ? '' : 'hidden '}w-full py-2 px-3 rounded-xl font-bold text-xs transition-all flex items-center justify-center gap-1.5 shadow-md ${isSelma ? 'bg-gradient-to-r from-pink-400 to-rose-400 hover:from-pink-500 hover:to-rose-500 text-white' : 'bg-gradient-to-r from-orange-500 to-amber-500 hover:from-orange-400 hover:to-amber-400 text-zinc-950'}`;
+
+            // Topf 3: Spenden
+            document.getElementById('card-give').className = isSelma
+                ? 'glass-card rounded-3xl p-5 border-2 border-yellow-300/90 transition-all flex flex-col justify-between'
+                : 'glass-card rounded-3xl p-5 border border-zinc-800/90 hover:border-amber-400/40 transition-all flex flex-col justify-between';
+            document.getElementById('label-give').className = isSelma
+                ? 'inline-flex items-center gap-1.5 text-xs font-bold text-amber-600'
+                : 'inline-flex items-center gap-1.5 text-xs font-bold text-amber-300';
+            document.getElementById('balance-give').className = isSelma
+                ? 'font-display font-bold text-3xl text-pink-950 mt-1.5 tracking-tight'
+                : 'font-display font-extrabold text-3xl text-white mt-1.5 tracking-tight';
+            document.getElementById('sub-give').className = isSelma ? 'text-[11px] text-pink-800/60 mt-0.5' : 'text-[11px] text-zinc-500 mt-0.5';
+            document.getElementById('icon-box-give').className = isSelma
+                ? 'w-11 h-11 rounded-2xl bg-yellow-100 border border-yellow-300 text-amber-500 flex items-center justify-center'
+                : 'w-11 h-11 rounded-2xl bg-amber-400/10 border border-amber-400/25 text-amber-300 flex items-center justify-center';
+            document.getElementById('btn-payout-give').className = isSelma
+                ? 'mt-4 w-full py-2 px-3 rounded-xl bg-yellow-100/80 hover:bg-yellow-200/80 border border-yellow-300 text-amber-900 font-bold text-xs transition-colors flex items-center justify-center gap-1.5'
+                : 'mt-4 w-full py-2 px-3 rounded-xl bg-zinc-900 hover:bg-amber-400/15 border border-zinc-800 hover:border-amber-400/30 text-zinc-300 hover:text-amber-300 font-semibold text-xs transition-colors flex items-center justify-center gap-1.5';
+
+            // View Switcher Bar
+            document.getElementById('view-switcher-bar').className = isSelma
+                ? 'flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-pink-200/80'
+                : 'flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-800/80';
+            document.getElementById('view-tabs-container').className = isSelma
+                ? 'inline-flex p-1 rounded-2xl bg-white/90 border border-pink-200 shadow-xs'
+                : 'inline-flex p-1 rounded-2xl bg-zinc-900 border border-zinc-800';
+            document.getElementById('new-task-btn').className = isSelma
+                ? 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-pink-50 border border-pink-300 text-pink-600 text-xs sm:text-sm font-bold transition-all shadow-xs'
+                : 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-orange-500/40 text-orange-400 text-xs sm:text-sm font-semibold transition-all';
+
+            // Bonus Karten
+            document.getElementById('weekly-bonus-card').className = isSelma
+                ? 'glass-card rounded-2xl p-4 border-2 border-pink-200 flex items-center gap-4'
+                : 'glass-card rounded-2xl p-4 border border-zinc-800 flex items-center gap-4';
+            document.getElementById('weekly-bonus-icon').className = isSelma
+                ? 'w-11 h-11 rounded-2xl bg-pink-100 border border-pink-200 text-pink-500 flex items-center justify-center shrink-0'
+                : 'w-11 h-11 rounded-2xl bg-orange-500/15 border border-orange-500/30 text-orange-400 flex items-center justify-center shrink-0';
+            document.getElementById('weekly-bonus-title').className = isSelma ? 'font-display font-bold text-sm text-pink-950 truncate' : 'font-display font-bold text-sm text-white truncate';
+            document.getElementById('weekly-bonus-title').textContent = isSelma ? 'Wochen-Sternchen ⭐' : 'Wochen-Combo';
+            document.getElementById('weekly-bonus-badge').className = isSelma ? 'text-xs font-extrabold text-pink-600' : 'text-xs font-extrabold text-orange-400';
+            document.getElementById('weekly-progress-track').className = isSelma ? 'w-full h-2.5 bg-pink-100 rounded-full overflow-hidden my-1.5' : 'w-full h-2 bg-zinc-950 rounded-full overflow-hidden my-1.5 border border-zinc-800';
+            document.getElementById('weekly-progress-bar').className = isSelma ? 'h-full bg-gradient-to-r from-pink-400 to-yellow-400 rounded-full transition-all duration-500' : 'h-full bg-gradient-to-r from-orange-600 to-amber-400 rounded-full transition-all duration-500';
+            document.getElementById('weekly-progress-label').className = isSelma ? 'text-pink-800/70' : 'text-zinc-400';
+
+            document.getElementById('monthly-bonus-card').className = isSelma
+                ? 'glass-card rounded-2xl p-4 border-2 border-yellow-300/90 flex items-center gap-4'
+                : 'glass-card rounded-2xl p-4 border border-zinc-800 flex items-center gap-4';
+            document.getElementById('monthly-bonus-icon').className = isSelma
+                ? 'w-11 h-11 rounded-2xl bg-yellow-100 border border-yellow-300 text-amber-500 flex items-center justify-center shrink-0'
+                : 'w-11 h-11 rounded-2xl bg-amber-400/15 border border-amber-400/30 text-amber-300 flex items-center justify-center shrink-0';
+            document.getElementById('monthly-bonus-title').className = isSelma ? 'font-display font-bold text-sm text-pink-950 truncate' : 'font-display font-bold text-sm text-white truncate';
+            document.getElementById('monthly-bonus-title').textContent = isSelma ? 'Monats-Krone 👑' : 'Monats-Champion';
+            document.getElementById('monthly-bonus-badge').className = isSelma ? 'text-xs font-extrabold text-amber-600' : 'text-xs font-extrabold text-amber-300';
+            document.getElementById('monthly-progress-track').className = isSelma ? 'w-full h-2.5 bg-yellow-100 rounded-full overflow-hidden my-1.5' : 'w-full h-2 bg-zinc-950 rounded-full overflow-hidden my-1.5 border border-zinc-800';
+            document.getElementById('monthly-progress-bar').className = isSelma ? 'h-full bg-gradient-to-r from-yellow-400 to-pink-400 rounded-full transition-all duration-500' : 'h-full bg-gradient-to-r from-orange-500 to-yellow-300 rounded-full transition-all duration-500';
+            document.getElementById('monthly-progress-label').className = isSelma ? 'text-pink-800/70' : 'text-zinc-400';
+
+            // Aufgaben-Box
+            document.getElementById('tasks-box').className = isSelma
+                ? 'glass-card rounded-3xl border-2 border-pink-200 overflow-hidden'
+                : 'glass-card rounded-3xl border border-zinc-800 overflow-hidden';
+            document.getElementById('tasks-tab-header').className = isSelma
+                ? 'p-4 sm:px-6 border-b border-pink-200 flex flex-wrap items-center justify-between gap-3 bg-yellow-50/70'
+                : 'p-4 sm:px-6 border-b border-zinc-800 flex flex-wrap items-center justify-between gap-3 bg-zinc-950/50';
+            document.getElementById('reset-current-tab-btn').className = isSelma
+                ? 'text-xs font-bold text-pink-700 hover:text-pink-950 bg-white hover:bg-pink-100 border border-pink-200 px-3 py-1.5 rounded-xl transition-colors flex items-center gap-1.5'
+                : 'text-xs font-semibold text-zinc-400 hover:text-orange-400 bg-zinc-900 hover:bg-orange-950/40 border border-zinc-800 px-3 py-1.5 rounded-xl transition-colors flex items-center gap-1.5';
+
+            // Statistik & Verlauf Karten
+            document.getElementById('chart-card-1').className = isSelma ? 'lg:col-span-5 glass-card rounded-3xl p-6 border-2 border-pink-200 flex flex-col justify-between' : 'lg:col-span-5 glass-card rounded-3xl p-6 border border-zinc-800 flex flex-col justify-between';
+            document.getElementById('chart-title-1').className = isSelma ? 'font-display font-bold text-pink-950 text-base flex items-center gap-2' : 'font-display font-bold text-white text-base flex items-center gap-2';
+            document.getElementById('chart-icon-1').className = isSelma ? 'w-5 h-5 text-pink-500' : 'w-5 h-5 text-orange-500';
+            document.getElementById('chart-sub-1').className = isSelma ? 'text-xs text-pink-800/70 mt-0.5' : 'text-xs text-zinc-400 mt-0.5';
+
+            document.getElementById('chart-legend-grid').className = isSelma ? 'grid grid-cols-3 gap-2 pt-3 border-t border-pink-200 text-center text-xs' : 'grid grid-cols-3 gap-2 pt-3 border-t border-zinc-800 text-center text-xs';
+            document.getElementById('legend-box-spend').className = isSelma ? 'p-2 rounded-xl bg-teal-50 border border-teal-200' : 'p-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20';
+            document.getElementById('legend-lbl-spend').className = isSelma ? 'block text-teal-700 font-bold' : 'block text-emerald-400 font-semibold';
+            document.getElementById('chart-legend-spend').className = isSelma ? 'font-display font-bold text-pink-950 text-sm' : 'font-display font-bold text-white text-sm';
+
+            document.getElementById('legend-box-save').className = isSelma ? 'p-2 rounded-xl bg-pink-50 border border-pink-200' : 'p-2 rounded-xl bg-orange-500/10 border border-orange-500/30';
+            document.getElementById('legend-lbl-save').className = isSelma ? 'block text-pink-600 font-bold' : 'block text-orange-400 font-semibold';
+            document.getElementById('chart-legend-save').className = isSelma ? 'font-display font-bold text-pink-950 text-sm' : 'font-display font-bold text-white text-sm';
+
+            document.getElementById('legend-box-give').className = isSelma ? 'p-2 rounded-xl bg-yellow-100/80 border border-yellow-300' : 'p-2 rounded-xl bg-amber-400/10 border border-amber-400/20';
+            document.getElementById('legend-lbl-give').className = isSelma ? 'block text-amber-700 font-bold' : 'block text-amber-300 font-semibold';
+            document.getElementById('chart-legend-give').className = isSelma ? 'font-display font-bold text-pink-950 text-sm' : 'font-display font-bold text-white text-sm';
+
+            document.getElementById('chart-card-2').className = isSelma ? 'lg:col-span-7 glass-card rounded-3xl p-6 border-2 border-pink-200 flex flex-col justify-between' : 'lg:col-span-7 glass-card rounded-3xl p-6 border border-zinc-800 flex flex-col justify-between';
+            document.getElementById('chart-title-2').className = isSelma ? 'font-display font-bold text-pink-950 text-base flex items-center gap-2' : 'font-display font-bold text-white text-base flex items-center gap-2';
+            document.getElementById('chart-icon-2').className = isSelma ? 'w-5 h-5 text-pink-500' : 'w-5 h-5 text-orange-500';
+            document.getElementById('chart-sub-2').className = isSelma ? 'text-xs text-pink-800/70 mt-0.5' : 'text-xs text-zinc-400 mt-0.5';
+            document.getElementById('chart-rate-label').className = isSelma ? 'font-bold text-pink-600' : 'font-semibold text-orange-400';
+            document.getElementById('projection-pill').className = isSelma
+                ? 'flex items-center gap-2 text-xs bg-pink-100 border border-pink-200 text-pink-900 px-3 py-1.5 rounded-xl font-semibold'
+                : 'flex items-center gap-2 text-xs bg-orange-500/15 border border-orange-500/30 text-orange-300 px-3 py-1.5 rounded-xl font-semibold';
+            document.getElementById('one-year-projection').className = isSelma ? 'font-display font-bold text-sm text-pink-600' : 'font-display font-extrabold text-sm text-white';
+
+            document.getElementById('history-card').className = isSelma ? 'glass-card rounded-3xl p-6 border-2 border-pink-200' : 'glass-card rounded-3xl p-6 border border-zinc-800';
+            document.getElementById('history-title').className = isSelma ? 'font-display font-bold text-pink-950 text-base flex items-center gap-2' : 'font-display font-bold text-white text-base flex items-center gap-2';
+            document.getElementById('history-icon').className = isSelma ? 'w-5 h-5 text-pink-500' : 'w-5 h-5 text-orange-500';
+            document.getElementById('history-sub').className = isSelma ? 'text-xs text-pink-800/70' : 'text-xs text-zinc-400';
+            document.getElementById('activity-log').className = isSelma ? 'divide-y divide-pink-100 max-h-72 overflow-y-auto pr-1' : 'divide-y divide-zinc-800/80 max-h-72 overflow-y-auto pr-1';
+
+            updateMainViewTabsStyle();
+            updateTaskTabsStyle();
+        }
+
+        function updateMainViewTabsStyle() {
+            const isSelma = state.activeChildId === 'selma';
+            const tabMissions = document.getElementById('view-tab-missions');
+            const tabStats = document.getElementById('view-tab-stats');
+
+            const activeCls = isSelma
+                ? 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 bg-gradient-to-r from-pink-400 to-rose-400 text-white shadow-sm'
+                : 'px-4 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 bg-orange-500 text-zinc-950 shadow-sm';
+            const inactiveCls = isSelma
+                ? 'px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 text-pink-800/70 hover:text-pink-950'
+                : 'px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 text-zinc-400 hover:text-white';
+
+            tabMissions.className = activeMainView === 'missions' ? activeCls : inactiveCls;
+            tabStats.className = activeMainView === 'stats' ? activeCls : inactiveCls;
+        }
+
+        function updateTaskTabsStyle() {
+            const isSelma = state.activeChildId === 'selma';
+            ['daily', 'weekly', 'monthly'].forEach(f => {
+                const btn = document.getElementById(`freq-tab-${f}`);
+                const countBadge = document.getElementById(`count-${f}`);
+                if (f === activeTaskTab) {
+                    btn.className = isSelma
+                        ? 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 bg-pink-200/80 text-pink-900 border border-pink-300'
+                        : 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center gap-2 bg-orange-500/20 text-orange-400 border border-orange-500/40';
+                    countBadge.className = isSelma
+                        ? 'text-[11px] px-1.5 py-0.5 rounded-md bg-white text-pink-700 font-bold'
+                        : 'text-[11px] px-1.5 py-0.5 rounded-md bg-zinc-900 text-zinc-200';
+                } else {
+                    btn.className = isSelma
+                        ? 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 text-pink-800/65 hover:text-pink-950 border border-transparent'
+                        : 'px-3.5 py-2 rounded-xl text-xs sm:text-sm font-semibold transition-all flex items-center gap-2 text-zinc-400 hover:text-white border border-transparent';
+                    countBadge.className = isSelma
+                        ? 'text-[11px] px-1.5 py-0.5 rounded-md bg-pink-100/70 text-pink-800/70'
+                        : 'text-[11px] px-1.5 py-0.5 rounded-md bg-zinc-900 text-zinc-400';
+                }
+            });
+        }
+
+        // --- NAVIGATION / TABS ---
+        function switchMainView(view) {
+            activeMainView = view;
+            const missionsEl = document.getElementById('main-view-missions');
+            const statsEl = document.getElementById('main-view-stats');
+
+            if (view === 'missions') {
+                missionsEl.classList.remove('hidden');
+                statsEl.classList.add('hidden');
+            } else {
+                missionsEl.classList.add('hidden');
+                statsEl.classList.remove('hidden');
+                renderCharts();
+            }
+            updateMainViewTabsStyle();
+        }
+
+        function switchTaskTab(freq) {
+            activeTaskTab = freq;
+            updateTaskTabsStyle();
+            const labels = {
+                daily: 'Neuer Tag',
+                weekly: 'Neue Woche',
+                monthly: 'Neuer Monat'
+            };
+            document.getElementById('reset-current-tab-label').textContent = labels[freq];
+            renderTasks();
+            lucide.createIcons();
+        }
+
+        function resetCurrentTabCycle() {
+            requestParentAction(() => resetCycle(activeTaskTab));
+        }
+
+        // --- HILFSFUNKTIONEN ---
+        function formatEuro(val) {
+            return Number(val || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+        }
+
+        function showToast(message, type = 'success') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const isSelma = state.activeChildId === 'selma';
+            const colors = isSelma ? {
+                success: 'bg-white text-pink-950 border-pink-300',
+                bonus: 'bg-gradient-to-r from-pink-400 to-yellow-400 text-white border-pink-200',
+                info: 'bg-yellow-50 text-pink-900 border-yellow-300'
+            } : {
+                success: 'bg-zinc-900 text-white border-orange-500/40',
+                bonus: 'bg-gradient-to-r from-orange-600 to-amber-600 text-white border-orange-300',
+                info: 'bg-zinc-800 text-zinc-100 border-zinc-700'
+            };
+            toast.className = `pointer-events-auto px-4 py-3 rounded-2xl shadow-xl border-2 text-sm font-semibold flex items-center gap-2.5 transform transition-all duration-300 translate-y-2 opacity-0 ${colors[type] || colors.success}`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3400);
+        }
+
+        function triggerConfetti() {
+            if (typeof confetti === 'function') {
+                const isSelma = state.activeChildId === 'selma';
+                confetti({
+                    particleCount: 75,
+                    spread: 75,
+                    colors: isSelma
+                        ? ['#f472b6', '#facc15', '#fbcfe8', '#fef08a', '#2dd4bf']
+                        : ['#f97316', '#fb923c', '#ffffff', '#facc15'],
+                    origin: { y: 0.7 }
+                });
+            }
+        }
+
+        // --- KERNLOGIK: AUFGABEN & SPLIT ---
+        function toggleTask(taskId, event) {
+            const child = getActiveChild();
+            const task = child.tasks.find(t => t.id === taskId);
+            if (!task) return;
+
+            const wasCompleted = task.completed;
+            task.completed = !wasCompleted;
+
+            const sSpend = Math.round(task.reward * (child.split.spend / 100) * 100) / 100;
+            const sSave = Math.round(task.reward * (child.split.save / 100) * 100) / 100;
+            const sGive = Math.round((task.reward - sSpend - sSave) * 100) / 100;
+
+            if (task.completed) {
+                child.balances.spend = Math.max(0, Math.round((child.balances.spend + sSpend) * 100) / 100);
+                child.balances.save = Math.max(0, Math.round((child.balances.save + sSave) * 100) / 100);
+                child.balances.give = Math.max(0, Math.round((child.balances.give + sGive) * 100) / 100);
+
+                addHistory(
+                    child,
+                    'earn',
+                    `${task.emoji} ${task.title}`,
+                    task.reward,
+                    `+${formatEuro(sSpend)} Ausgeben · +${formatEuro(sSave)} Sparen · +${formatEuro(sGive)} Spenden`
+                );
+
+                showToast(`🎉 Super ${child.name}! +${formatEuro(task.reward)} verdient!`);
+                spawnFloatingCoin(event, `+${formatEuro(task.reward)}`);
+            } else {
+                child.balances.spend = Math.max(0, Math.round((child.balances.spend - sSpend) * 100) / 100);
+                child.balances.save = Math.max(0, Math.round((child.balances.save - sSave) * 100) / 100);
+                child.balances.give = Math.max(0, Math.round((child.balances.give - sGive) * 100) / 100);
+
+                addHistory(
+                    child,
+                    'undo',
+                    `Rückgängig: ${task.title}`,
+                    -task.reward,
+                    `Betrag wieder aus den 3 Töpfen abgezogen`
+                );
+                showToast(`Aufgabe "${task.title}" wieder auf offen gesetzt.`, 'info');
+            }
+
+            checkAndAwardBonuses(child);
+            saveState();
+            renderAll();
+        }
+
+        function spawnFloatingCoin(event, text) {
+            if (!event) return;
+            const isSelma = state.activeChildId === 'selma';
+            const el = document.createElement('div');
+            el.textContent = text;
+            el.className = isSelma
+                ? 'floating-coin fixed z-50 font-display font-bold text-white bg-gradient-to-r from-pink-400 to-amber-400 border-2 border-white px-3 py-1 rounded-full text-xs shadow-lg'
+                : 'floating-coin fixed z-50 font-display font-extrabold text-zinc-950 bg-orange-400 border border-orange-200 px-3 py-1 rounded-full text-xs shadow-lg shadow-orange-950';
+            el.style.left = `${Math.min(window.innerWidth - 90, Math.max(20, event.clientX - 20))}px`;
+            el.style.top = `${Math.max(20, event.clientY - 20)}px`;
+            document.body.appendChild(el);
+            setTimeout(() => el.remove(), 1100);
+        }
+
+        // --- BONUS-PRÜFUNG ---
+        function checkAndAwardBonuses(child) {
+            const dailyTasks = child.tasks.filter(t => t.frequency === 'daily');
+            const weeklyTasks = child.tasks.filter(t => t.frequency === 'weekly');
+            const monthlyTasks = child.tasks.filter(t => t.frequency === 'monthly');
+
+            const combinedWeekly = [...dailyTasks, ...weeklyTasks];
+            if (combinedWeekly.length > 0 && combinedWeekly.every(t => t.completed) && !child.bonuses.weeklyClaimed && child.bonuses.weeklyAmount > 0) {
+                child.bonuses.weeklyClaimed = true;
+                creditBonus(child, child.id === 'selma' ? '⭐ Wochen-Sternchen-Bonus' : '🏆 Wochen-Fleißbonus', child.bonuses.weeklyAmount);
+            }
+
+            if (monthlyTasks.length > 0 && monthlyTasks.every(t => t.completed) && !child.bonuses.monthlyClaimed && child.bonuses.monthlyAmount > 0) {
+                child.bonuses.monthlyClaimed = true;
+                creditBonus(child, child.id === 'selma' ? '👑 Monats-Kronen-Bonus' : '👑 Monats-Champion-Bonus', child.bonuses.monthlyAmount);
+            }
+        }
+
+        function creditBonus(child, title, amount) {
+            const sSpend = Math.round(amount * (child.split.spend / 100) * 100) / 100;
+            const sSave = Math.round(amount * (child.split.save / 100) * 100) / 100;
+            const sGive = Math.round((amount - sSpend - sSave) * 100) / 100;
+
+            child.balances.spend = Math.round((child.balances.spend + sSpend) * 100) / 100;
+            child.balances.save = Math.round((child.balances.save + sSave) * 100) / 100;
+            child.balances.give = Math.round((child.balances.give + sGive) * 100) / 100;
+
+            addHistory(
+                child,
+                'bonus',
+                title,
+                amount,
+                `Bonus-Split: +${formatEuro(sSpend)} Ausgeben · +${formatEuro(sSave)} Sparen · +${formatEuro(sGive)} Spenden`
+            );
+
+            triggerConfetti();
+            showToast(`🎉 ${title} (+${formatEuro(amount)}) für ${child.name}!`, 'bonus');
+        }
+
+        // --- ZINSEN AUF DEN SPARTOPF (NUR IM ELTERN-MODUS) ---
+        function applyMonthlyInterest() {
+            if (!state.parentMode) {
+                requestParentAction(applyMonthlyInterest);
+                return;
+            }
+            const child = getActiveChild();
+            const saveBal = child.balances.save;
+            if (saveBal <= 0) {
+                showToast(`${child.name}s Spartopf ist noch leer. Erst etwas sparen, dann gibt es Zinsen!`, 'info');
+                return;
+            }
+            const interest = Math.round(saveBal * (child.interestRate / 100) * 100) / 100;
+            if (interest <= 0) {
+                showToast('Der Zinsbetrag wäre unter 0,01 €.', 'info');
+                return;
+            }
+
+            child.balances.save = Math.round((child.balances.save + interest) * 100) / 100;
+            addHistory(
+                child,
+                'interest',
+                `Monatszinsen Spartopf (${child.interestRate}%)`,
+                interest,
+                `Von den Eltern gutgeschrieben · Zinseszins-Boost`
+            );
+            triggerConfetti();
+            showToast(`📈 +${formatEuro(interest)} Zinsen für ${child.name} gutgeschrieben!`, 'info');
+            saveState();
+            renderAll();
+        }
+
+        // --- ZYKLUS ZURÜCKSETZEN ---
+        function resetCycle(frequency) {
+            const child = getActiveChild();
+            child.tasks.forEach(t => {
+                if (t.frequency === frequency) {
+                    t.completed = false;
+                }
+            });
+            if (frequency === 'weekly') {
+                child.bonuses.weeklyClaimed = false;
+                showToast(`Neue Woche für ${child.name} gestartet!`, 'info');
+            } else if (frequency === 'monthly') {
+                child.bonuses.monthlyClaimed = false;
+                showToast(`Neuer Monat für ${child.name} gestartet!`, 'info');
+            } else {
+                showToast(`Neuer Tag für ${child.name} gestartet!`, 'info');
+            }
+            saveState();
+            renderAll();
+        }
+
+        function addHistory(child, type, title, amount, details) {
+            const now = new Date();
+            const timeStr = now.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+            child.history.unshift({
+                id: 'h_' + Date.now(),
+                type,
+                title,
+                amount,
+                details,
+                date: `Heute, ${timeStr}`
+            });
+            if (child.history.length > 30) child.history.pop();
+        }
+
+        function clearHistory() {
+            const child = getActiveChild();
+            child.history = [];
+            saveState();
+            renderHistory();
+        }
+
+        // --- ELTERN-MODUS & PIN-SCHUTZ ---
+        function toggleParentMode() {
+            if (state.parentMode) {
+                state.parentMode = false;
+                saveState();
+                renderAll();
+                showToast('Eltern-Modus gesperrt.', 'info');
+            } else {
+                openPinModal();
+            }
+        }
+
+        function requestParentAction(callback) {
+            if (state.parentMode) {
+                if (typeof callback === 'function') callback();
+            } else {
+                openPinModal(callback);
+            }
+        }
+
+        function openPinModal(callback = null) {
+            pendingParentCallback = callback;
+            const input = document.getElementById('pin-input');
+            const err = document.getElementById('pin-error');
+            input.value = '';
+            err.classList.add('hidden');
+            document.getElementById('pin-modal').classList.remove('hidden');
+            setTimeout(() => input.focus(), 50);
+        }
+
+        function closePinModal() {
+            pendingParentCallback = null;
+            document.getElementById('pin-modal').classList.add('hidden');
+        }
+
+        function submitPin(e) {
+            e.preventDefault();
+            const entered = document.getElementById('pin-input').value.trim();
+            const correctPin = state.parentPin || '1234';
+            if (entered === correctPin) {
+                state.parentMode = true;
+                const cb = pendingParentCallback;
+                closePinModal();
+                saveState();
+                renderAll();
+                showToast('Eltern-Modus entsperrt!');
+                if (typeof cb === 'function') cb();
+            } else {
+                document.getElementById('pin-error').classList.remove('hidden');
+                document.getElementById('pin-input').select();
+            }
+        }
+
+        // --- MODALS: AUFGABE ERSTELLEN / BEARBEITEN ---
+        function openTaskModal(taskId = null) {
+            if (!state.parentMode) {
+                requestParentAction(() => openTaskModal(taskId));
+                return;
+            }
+            const child = getActiveChild();
+            const modal = document.getElementById('task-modal');
+            const titleEl = document.getElementById('task-modal-title');
+            if (taskId) {
+                const task = child.tasks.find(t => t.id === taskId);
+                if (!task) return;
+                titleEl.textContent = `Aufgabe für ${child.name} bearbeiten`;
+                document.getElementById('task-id').value = task.id;
+                document.getElementById('task-title').value = task.title;
+                document.getElementById('task-frequency').value = task.frequency;
+                document.getElementById('task-reward').value = task.reward.toFixed(2);
+                document.getElementById('task-desc').value = task.desc || '';
+                selectEmoji(task.emoji || '🌟');
+            } else {
+                titleEl.textContent = `Neue Aufgabe für ${child.name}`;
+                document.getElementById('task-id').value = '';
+                document.getElementById('task-form').reset();
+                document.getElementById('task-frequency').value = activeTaskTab;
+                document.getElementById('task-reward').value = child.id === 'selma' ? '0.50' : '1.00';
+                selectEmoji(child.id === 'selma' ? '🦄' : '🔥');
+            }
+            modal.classList.remove('hidden');
+        }
+
+        function closeTaskModal() {
+            document.getElementById('task-modal').classList.add('hidden');
+        }
+
+        function selectEmoji(emoji) {
+            document.getElementById('task-emoji').value = emoji;
+            document.querySelectorAll('.emoji-btn').forEach(btn => {
+                if (btn.textContent.trim() === emoji) {
+                    btn.classList.add('bg-orange-500/25', 'border-orange-500', 'ring-2', 'ring-orange-500/40');
+                } else {
+                    btn.classList.remove('bg-orange-500/25', 'border-orange-500', 'ring-2', 'ring-orange-500/40');
+                }
+            });
+        }
+
+        function saveTask(e) {
+            e.preventDefault();
+            const child = getActiveChild();
+            const id = document.getElementById('task-id').value;
+            const title = document.getElementById('task-title').value.trim();
+            const frequency = document.getElementById('task-frequency').value;
+            const reward = parseFloat(document.getElementById('task-reward').value);
+            const desc = document.getElementById('task-desc').value.trim();
+            const emoji = document.getElementById('task-emoji').value || '🌟';
+
+            if (!title || isNaN(reward) || reward <= 0) return;
+
+            if (id) {
+                const task = child.tasks.find(t => t.id === id);
+                if (task) {
+                    task.title = title;
+                    task.frequency = frequency;
+                    task.reward = Math.round(reward * 100) / 100;
+                    task.desc = desc;
+                    task.emoji = emoji;
+                }
+                showToast('Aufgabe aktualisiert!');
+            } else {
+                child.tasks.push({
+                    id: 't_' + Date.now(),
+                    title,
+                    frequency,
+                    reward: Math.round(reward * 100) / 100,
+                    desc,
+                    emoji,
+                    completed: false
+                });
+                switchTaskTab(frequency);
+                showToast(`Neue Aufgabe für ${child.name} hinzugefügt!`);
+            }
+
+            closeTaskModal();
+            saveState();
+            renderAll();
+        }
+
+        function deleteTask(taskId) {
+            if (!state.parentMode) {
+                requestParentAction(() => deleteTask(taskId));
+                return;
+            }
+            const child = getActiveChild();
+            child.tasks = child.tasks.filter(t => t.id !== taskId);
+            saveState();
+            renderAll();
+            showToast('Aufgabe gelöscht.', 'info');
+        }
+
+        // --- MODALS: EINSTELLUNGEN ---
+        function openSettingsModal() {
+            if (!state.parentMode) {
+                requestParentAction(openSettingsModal);
+                return;
+            }
+            const child = getActiveChild();
+            document.getElementById('settings-modal-title').innerHTML = `
+                <i data-lucide="sliders-horizontal" class="w-5 h-5 text-orange-500"></i>
+                Einstellungen für ${child.name}
+            `;
+            document.getElementById('set-child-name').value = child.name;
+            document.getElementById('set-site-password').value = state.sitePassword || 'familie2026';
+            document.getElementById('set-parent-pin').value = state.parentPin || '1234';
+            document.getElementById('set-spend').value = child.split.spend;
+            document.getElementById('set-save').value = child.split.save;
+            document.getElementById('set-give').value = child.split.give;
+            document.getElementById('set-interest').value = child.interestRate;
+            document.getElementById('set-weekly-bonus').value = child.bonuses.weeklyAmount.toFixed(2);
+            document.getElementById('set-monthly-bonus').value = child.bonuses.monthlyAmount.toFixed(2);
+            updateSplitUI();
+            document.getElementById('settings-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function closeSettingsModal() {
+            document.getElementById('settings-modal').classList.add('hidden');
+        }
+
+        function applySplitPreset(spend, save, give) {
+            document.getElementById('set-spend').value = spend;
+            document.getElementById('set-save').value = save;
+            document.getElementById('set-give').value = give;
+            updateSplitUI();
+        }
+
+        function handleSplitSlider(changed) {
+            let spend = parseInt(document.getElementById('set-spend').value, 10);
+            let save = parseInt(document.getElementById('set-save').value, 10);
+            let give = parseInt(document.getElementById('set-give').value, 10);
+
+            const diff = (spend + save + give) - 100;
+            if (diff !== 0) {
+                if (changed === 'spend') {
+                    save = Math.max(0, Math.min(100, save - diff));
+                    if (spend + save + give !== 100) give = Math.max(0, 100 - spend - save);
+                } else if (changed === 'save') {
+                    spend = Math.max(0, Math.min(100, spend - diff));
+                    if (spend + save + give !== 100) give = Math.max(0, 100 - spend - save);
+                } else {
+                    spend = Math.max(0, Math.min(100, spend - diff));
+                    if (spend + save + give !== 100) save = Math.max(0, 100 - spend - give);
+                }
+            }
+
+            document.getElementById('set-spend').value = spend;
+            document.getElementById('set-save').value = save;
+            document.getElementById('set-give').value = give;
+            updateSplitUI();
+        }
+
+        function updateSplitUI() {
+            const spend = parseInt(document.getElementById('set-spend').value, 10);
+            const save = parseInt(document.getElementById('set-save').value, 10);
+            const give = parseInt(document.getElementById('set-give').value, 10);
+            const sum = spend + save + give;
+
+            document.getElementById('set-spend-val').textContent = spend + '%';
+            document.getElementById('set-save-val').textContent = save + '%';
+            document.getElementById('set-give-val').textContent = give + '%';
+
+            const sumEl = document.getElementById('split-sum-indicator');
+            const saveBtn = document.getElementById('save-settings-btn');
+            sumEl.textContent = `Summe: ${sum}%`;
+
+            if (sum === 100) {
+                sumEl.className = 'text-xs font-bold px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-400';
+                saveBtn.disabled = false;
+                saveBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+            } else {
+                sumEl.className = 'text-xs font-bold px-2 py-0.5 rounded-md bg-orange-500/20 text-orange-400';
+                saveBtn.disabled = true;
+                saveBtn.classList.add('opacity-50', 'cursor-not-allowed');
+            }
+        }
+
+        function saveSettings(e) {
+            e.preventDefault();
+            const child = getActiveChild();
+            const spend = parseInt(document.getElementById('set-spend').value, 10);
+            const save = parseInt(document.getElementById('set-save').value, 10);
+            const give = parseInt(document.getElementById('set-give').value, 10);
+            if (spend + save + give !== 100) return;
+
+            const newSitePw = document.getElementById('set-site-password').value.trim();
+            if (newSitePw.length < 4) {
+                showToast('Das Seiten-Passwort muss mindestens 4 Zeichen lang sein.', 'info');
+                return;
+            }
+
+            const newPin = document.getElementById('set-parent-pin').value.trim();
+            if (!/^[0-9]{4,8}$/.test(newPin)) {
+                showToast('Bitte eine gültige Eltern-PIN mit 4 bis 8 Ziffern eingeben.', 'info');
+                return;
+            }
+
+            child.name = document.getElementById('set-child-name').value.trim() || child.name;
+            state.sitePassword = newSitePw;
+            state.parentPin = newPin;
+            child.split = { spend, save, give };
+            child.interestRate = parseFloat(document.getElementById('set-interest').value) || 0;
+            child.bonuses.weeklyAmount = parseFloat(document.getElementById('set-weekly-bonus').value) || 0;
+            child.bonuses.monthlyAmount = parseFloat(document.getElementById('set-monthly-bonus').value) || 0;
+
+            // Aktuelles Gerät mit neuem Seiten-Passwort freigeschaltet halten
+            if (localStorage.getItem(SITE_AUTH_KEY)) {
+                localStorage.setItem(SITE_AUTH_KEY, newSitePw);
+            } else {
+                sessionStorage.setItem(SITE_AUTH_KEY, newSitePw);
+            }
+
+            closeSettingsModal();
+            saveState();
+            renderAll();
+            showToast(`Einstellungen für ${child.name} gespeichert!`);
+        }
+
+        function resetToDemoData() {
+            const currentChild = state.activeChildId;
+            state = JSON.parse(JSON.stringify(defaultState));
+            state.activeChildId = currentChild;
+            if (potsChartInstance) { potsChartInstance.destroy(); potsChartInstance = null; }
+            if (growthChartInstance) { growthChartInstance.destroy(); growthChartInstance = null; }
+            saveState();
+            closeSettingsModal();
+            renderAll();
+            showToast('Beispieldaten für Fabio & Selma wurden wiederhergestellt.', 'info');
+        }
+
+        // --- MODALS: AUSZAHLEN / SPENDEN ---
+        function openPayoutModal(pot) {
+            const child = getActiveChild();
+            document.getElementById('payout-pot').value = pot;
+            const available = child.balances[pot] || 0;
+            document.getElementById('payout-available').textContent = formatEuro(available);
+            document.getElementById('payout-amount').max = available;
+            document.getElementById('payout-amount').value = '';
+            document.getElementById('payout-note').value = '';
+
+            const titleEl = document.getElementById('payout-modal-title');
+            titleEl.textContent = pot === 'spend'
+                ? `${child.name}: Ausgeben-Topf nutzen`
+                : `${child.name}: Aus Spenden-Topf spenden`;
+            document.getElementById('payout-modal').classList.remove('hidden');
+        }
+
+        function closePayoutModal() {
+            document.getElementById('payout-modal').classList.add('hidden');
+        }
+
+        function confirmPayout(e) {
+            e.preventDefault();
+            const child = getActiveChild();
+            const pot = document.getElementById('payout-pot').value;
+            const amount = parseFloat(document.getElementById('payout-amount').value);
+            const note = document.getElementById('payout-note').value.trim();
+
+            if (isNaN(amount) || amount <= 0 || amount > child.balances[pot]) {
+                showToast('Bitte gib einen gültigen Betrag ein (nicht höher als das Guthaben).', 'info');
+                return;
+            }
+
+            child.balances[pot] = Math.round((child.balances[pot] - amount) * 100) / 100;
+            const potLabel = pot === 'spend' ? 'Ausgeben-Topf' : 'Spenden-Topf';
+            addHistory(child, 'payout', `${pot === 'spend' ? '🛍️' : '❤️'} ${note}`, -amount, `Abgebucht vom ${potLabel}`);
+
+            closePayoutModal();
+            saveState();
+            renderAll();
+            showToast(`${formatEuro(amount)} verbucht: "${note}"`);
+        }
+
+        // --- RENDERING ---
+        function renderAll() {
+            const child = getActiveChild();
+            const isSelma = child.id === 'selma';
+
+            document.getElementById('tab-name-fabio').textContent = state.children.fabio.name;
+            document.getElementById('tab-name-selma').textContent = state.children.selma.name;
+
+            applyChildTheme();
+
+            const total = child.balances.spend + child.balances.save + child.balances.give;
+            document.getElementById('header-total-balance').textContent = formatEuro(total);
+
+            const parentIcon = document.getElementById('parent-mode-icon');
+            const parentText = document.getElementById('parent-mode-text');
+
+            if (state.parentMode) {
+                parentIcon.setAttribute('data-lucide', 'unlock');
+                parentText.textContent = 'Eltern aktiv';
+            } else {
+                parentIcon.setAttribute('data-lucide', 'lock');
+                parentText.textContent = 'Eltern';
+            }
+
+            document.getElementById('balance-spend').textContent = formatEuro(child.balances.spend);
+            document.getElementById('balance-save').textContent = formatEuro(child.balances.save);
+            document.getElementById('balance-give').textContent = formatEuro(child.balances.give);
+
+            document.getElementById('pct-spend-display').textContent = child.split.spend;
+            document.getElementById('pct-save-display').textContent = child.split.save;
+            document.getElementById('pct-give-display').textContent = child.split.give;
+
+            document.getElementById('split-bar-spend').style.width = `${child.split.spend}%`;
+            document.getElementById('split-bar-save').style.width = `${child.split.save}%`;
+            document.getElementById('split-bar-give').style.width = `${child.split.give}%`;
+
+            document.getElementById('split-badge-summary').textContent =
+                `${child.split.spend}% Ausgeben · ${child.split.save}% Sparen · ${child.split.give}% Spenden`;
+
+            document.getElementById('interest-rate-display').textContent = child.interestRate;
+            const nextInterest = Math.round(child.balances.save * (child.interestRate / 100) * 100) / 100;
+            const formattedInterest = `+${formatEuro(nextInterest)}`;
+            document.getElementById('next-interest-badge').textContent = formattedInterest;
+            document.getElementById('interest-btn-amount').textContent = formattedInterest;
+
+            renderBonuses(child, isSelma);
+            renderTasks(child, isSelma);
+            renderHistory(child, isSelma);
+            if (activeMainView === 'stats') {
+                renderCharts();
+            }
+            lucide.createIcons();
+        }
+
+        function renderBonuses(child, isSelma) {
+            const dailyTasks = child.tasks.filter(t => t.frequency === 'daily');
+            const weeklyTasks = child.tasks.filter(t => t.frequency === 'weekly');
+            const monthlyTasks = child.tasks.filter(t => t.frequency === 'monthly');
+
+            document.getElementById('count-daily').textContent = `${dailyTasks.filter(t => t.completed).length}/${dailyTasks.length}`;
+            document.getElementById('count-weekly').textContent = `${weeklyTasks.filter(t => t.completed).length}/${weeklyTasks.length}`;
+            document.getElementById('count-monthly').textContent = `${monthlyTasks.filter(t => t.completed).length}/${monthlyTasks.length}`;
+
+            const combinedWeekly = [...dailyTasks, ...weeklyTasks];
+            const wDone = combinedWeekly.filter(t => t.completed).length;
+            const wTotal = combinedWeekly.length;
+            const wPct = wTotal > 0 ? Math.round((wDone / wTotal) * 100) : 0;
+
+            document.getElementById('weekly-bonus-badge').textContent = `+${formatEuro(child.bonuses.weeklyAmount)}`;
+            document.getElementById('weekly-progress-label').textContent = `${wDone}/${wTotal} Tages- & Wochentasks`;
+            document.getElementById('weekly-progress-bar').style.width = `${wPct}%`;
+
+            const wStatus = document.getElementById('weekly-bonus-status');
+            if (child.bonuses.weeklyClaimed) {
+                wStatus.textContent = 'Erhalten ✓';
+                wStatus.className = isSelma ? 'font-bold text-teal-600' : 'font-bold text-emerald-400';
+            } else {
+                wStatus.textContent = `${wPct}%`;
+                wStatus.className = isSelma ? 'font-bold text-pink-600' : 'font-semibold text-orange-400';
+            }
+
+            const mDone = monthlyTasks.filter(t => t.completed).length;
+            const mTotal = monthlyTasks.length;
+            const mPct = mTotal > 0 ? Math.round((mDone / mTotal) * 100) : 0;
+
+            document.getElementById('monthly-bonus-badge').textContent = `+${formatEuro(child.bonuses.monthlyAmount)}`;
+            document.getElementById('monthly-progress-label').textContent = `${mDone}/${mTotal} Monatstasks`;
+            document.getElementById('monthly-progress-bar').style.width = `${mPct}%`;
+
+            const mStatus = document.getElementById('monthly-bonus-status');
+            if (child.bonuses.monthlyClaimed) {
+                mStatus.textContent = 'Erhalten ✓';
+                mStatus.className = isSelma ? 'font-bold text-teal-600' : 'font-bold text-emerald-400';
+            } else {
+                mStatus.textContent = `${mPct}%`;
+                mStatus.className = isSelma ? 'font-bold text-amber-600' : 'font-semibold text-amber-300';
+            }
+        }
+
+        function renderTasks(child = getActiveChild(), isSelma = child.id === 'selma') {
+            const container = document.getElementById('active-tasks-list');
+            const list = child.tasks.filter(t => t.frequency === activeTaskTab);
+
+            if (list.length === 0) {
+                container.innerHTML = `<div class="text-center py-10 text-xs ${isSelma ? 'text-pink-800/60' : 'text-zinc-500'}">Noch keine Aufgaben in dieser Kategorie. Klicke oben auf „+ Neue Aufgabe“.</div>`;
+                return;
+            }
+
+            container.innerHTML = list.map(task => {
+                let checkedClasses, titleClasses, badgeClasses, checkboxClasses, descClasses;
+
+                if (isSelma) {
+                    checkedClasses = task.completed
+                        ? 'bg-yellow-50/70 border-pink-200/70 opacity-75'
+                        : 'bg-white hover:bg-pink-50/70 border-2 border-pink-200 hover:border-pink-400 shadow-xs';
+                    titleClasses = task.completed ? 'line-through text-pink-900/45' : 'text-pink-950';
+                    descClasses = 'text-xs text-pink-800/65 truncate';
+                    badgeClasses = task.completed
+                        ? 'bg-teal-100 text-teal-700 border border-teal-200'
+                        : 'bg-gradient-to-r from-pink-100 to-yellow-100 text-pink-700 border border-pink-200';
+                    checkboxClasses = task.completed
+                        ? 'bg-gradient-to-br from-pink-400 to-rose-400 text-white shadow-xs'
+                        : 'bg-yellow-50 border-2 border-pink-300';
+                } else {
+                    checkedClasses = task.completed
+                        ? 'bg-zinc-950/50 border-zinc-800/60 opacity-65'
+                        : 'bg-zinc-950/90 hover:bg-zinc-900 border-zinc-800 hover:border-orange-500/40';
+                    titleClasses = task.completed ? 'line-through text-zinc-500' : 'text-zinc-100';
+                    descClasses = 'text-xs text-zinc-500 truncate';
+                    badgeClasses = task.completed
+                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        : 'bg-orange-500/15 text-orange-400 border border-orange-500/30';
+                    checkboxClasses = task.completed
+                        ? 'bg-orange-500 text-zinc-950 shadow-sm shadow-orange-950'
+                        : 'bg-zinc-900 border-2 border-zinc-700';
+                }
+
+                const editControls = state.parentMode ? `
+                    <div class="flex items-center gap-1 ml-2 pl-2 border-l ${isSelma ? 'border-pink-200' : 'border-zinc-800'}">
+                        <button onclick="openTaskModal('${task.id}')" class="p-1.5 rounded-lg ${isSelma ? 'text-pink-700 hover:bg-pink-100' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}" title="Bearbeiten">
+                            <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                        </button>
+                        <button onclick="deleteTask('${task.id}')" class="p-1.5 rounded-lg ${isSelma ? 'text-rose-500 hover:bg-rose-100' : 'text-zinc-400 hover:text-orange-400 hover:bg-orange-950/50'}" title="Löschen">
+                            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
+                ` : '';
+
+                return `
+                    <div class="p-3.5 rounded-2xl border transition-all flex items-center justify-between gap-3 ${checkedClasses}">
+                        <button onclick="toggleTask('${task.id}', event)" class="task-check flex items-center gap-3.5 text-left flex-1 min-w-0">
+                            <div class="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 transition-colors ${checkboxClasses}">
+                                ${task.completed ? '<i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>' : ''}
+                            </div>
+                            <span class="text-2xl shrink-0">${task.emoji || '🌟'}</span>
+                            <div class="min-w-0 flex-1">
+                                <div class="font-semibold text-sm sm:text-base truncate ${titleClasses}">${task.title}</div>
+                                ${task.desc ? `<div class="${descClasses}">${task.desc}</div>` : ''}
+                            </div>
+                        </button>
+                        <div class="flex items-center shrink-0">
+                            <span class="font-display font-bold text-xs sm:text-sm px-3 py-1 rounded-xl ${badgeClasses}">
+                                +${formatEuro(task.reward)}
+                            </span>
+                            ${editControls}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderHistory(child = getActiveChild(), isSelma = child.id === 'selma') {
+            const logEl = document.getElementById('activity-log');
+            if (child.history.length === 0) {
+                logEl.innerHTML = `<p class="text-xs ${isSelma ? 'text-pink-800/60' : 'text-zinc-500'} py-4 text-center">Noch keine Buchungen vorhanden.</p>`;
+                return;
+            }
+            logEl.innerHTML = child.history.map(item => {
+                const isPositive = item.amount >= 0;
+                const amountColor = isSelma
+                    ? (item.type === 'interest' ? 'text-pink-600' : isPositive ? 'text-teal-600' : 'text-amber-600')
+                    : (item.type === 'interest' ? 'text-orange-400' : isPositive ? 'text-emerald-400' : 'text-amber-400');
+                const prefix = isPositive ? '+' : '';
+                return `
+                    <div class="py-3 flex items-center justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="text-sm font-semibold ${isSelma ? 'text-pink-950' : 'text-zinc-200'} truncate">${item.title}</p>
+                            <p class="text-xs ${isSelma ? 'text-pink-800/65' : 'text-zinc-500'} truncate">${item.details}</p>
+                        </div>
+                        <div class="text-right shrink-0">
+                            <span class="font-display font-bold text-sm ${amountColor}">${prefix}${formatEuro(item.amount)}</span>
+                            <span class="block text-[11px] ${isSelma ? 'text-pink-800/50' : 'text-zinc-500'}">${item.date}</span>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        // --- CHARTS (CHART.JS) ---
+        function renderCharts() {
+            const child = getActiveChild();
+            const isSelma = child.id === 'selma';
+            const ctxPots = document.getElementById('potsChart').getContext('2d');
+            const spend = child.balances.spend;
+            const save = child.balances.save;
+            const give = child.balances.give;
+
+            document.getElementById('chart-legend-spend').textContent = formatEuro(spend);
+            document.getElementById('chart-legend-save').textContent = formatEuro(save);
+            document.getElementById('chart-legend-give').textContent = formatEuro(give);
+
+            const pieColors = isSelma ? ['#2dd4bf', '#f472b6', '#facc15'] : ['#10b981', '#f97316', '#fcd34d'];
+            const pieBorder = isSelma ? '#ffffff' : '#121216';
+
+            if (potsChartInstance) {
+                potsChartInstance.data.datasets[0].data = [spend, save, give];
+                potsChartInstance.data.datasets[0].backgroundColor = pieColors;
+                potsChartInstance.data.datasets[0].borderColor = pieBorder;
+                potsChartInstance.update();
+            } else {
+                potsChartInstance = new Chart(ctxPots, {
+                    type: 'doughnut',
+                    data: {
+                        labels: ['Ausgeben', 'Sparen', 'Spenden'],
+                        datasets: [{
+                            data: [spend, save, give],
+                            backgroundColor: pieColors,
+                            borderColor: pieBorder,
+                            borderWidth: 3,
+                            hoverOffset: 6
+                        }]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        cutout: '70%',
+                        plugins: {
+                            legend: { display: false },
+                            tooltip: {
+                                backgroundColor: isSelma ? '#4a2538' : '#09090b',
+                                titleColor: '#ffffff',
+                                bodyColor: '#f4f4f5',
+                                callbacks: {
+                                    label: (ctx) => ` ${ctx.label}: ${formatEuro(ctx.raw)}`
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+
+            document.getElementById('chart-rate-label').textContent = `${child.interestRate}%`;
+            const ctxGrowth = document.getElementById('growthChart').getContext('2d');
+
+            const dailySum = child.tasks.filter(t => t.frequency === 'daily').reduce((s, t) => s + t.reward, 0);
+            const weeklySum = child.tasks.filter(t => t.frequency === 'weekly').reduce((s, t) => s + t.reward, 0);
+            const monthlySum = child.tasks.filter(t => t.frequency === 'monthly').reduce((s, t) => s + t.reward, 0);
+
+            const estimatedMonthlyEarn = ((dailySum * 15) + (weeklySum * 3) + monthlySum + child.bonuses.weeklyAmount) * 0.7;
+            const monthlyContributionToSave = Math.max(1.5, estimatedMonthlyEarn * (child.split.save / 100));
+
+            const labels = [];
+            const withInterestData = [];
+            const withoutInterestData = [];
+
+            let balWithInterest = save;
+            let balWithoutInterest = save;
+            const rate = child.interestRate / 100;
+
+            for (let m = 0; m <= 12; m++) {
+                labels.push(m === 0 ? 'Heute' : `M${m}`);
+                withInterestData.push(Math.round(balWithInterest * 100) / 100);
+                withoutInterestData.push(Math.round(balWithoutInterest * 100) / 100);
+
+                balWithInterest = (balWithInterest + monthlyContributionToSave) * (1 + rate);
+                balWithoutInterest = balWithoutInterest + monthlyContributionToSave;
+            }
+
+            document.getElementById('one-year-projection').textContent = formatEuro(withInterestData[12]);
+
+            const lineColor = isSelma ? '#ec4899' : '#f97316';
+            const fillColor = isSelma ? 'rgba(244, 114, 182, 0.22)' : 'rgba(249, 115, 22, 0.16)';
+            const gridColor = isSelma ? '#fce7f3' : '#27272a';
+            const tickColor = isSelma ? '#831843' : '#a1a1aa';
+
+            if (growthChartInstance) {
+                growthChartInstance.data.labels = labels;
+                growthChartInstance.data.datasets[0].data = withInterestData;
+                growthChartInstance.data.datasets[0].borderColor = lineColor;
+                growthChartInstance.data.datasets[0].backgroundColor = fillColor;
+                growthChartInstance.data.datasets[0].pointBackgroundColor = lineColor;
+                growthChartInstance.data.datasets[1].data = withoutInterestData;
+                growthChartInstance.options.scales.y.grid.color = gridColor;
+                growthChartInstance.options.scales.y.ticks.color = tickColor;
+                growthChartInstance.options.scales.x.ticks.color = tickColor;
+                growthChartInstance.options.plugins.legend.labels.color = tickColor;
+                growthChartInstance.update();
+            } else {
+                growthChartInstance = new Chart(ctxGrowth, {
+                    type: 'line',
+                    data: {
+                        labels,
+                        datasets: [
+                            {
+                                label: 'Spartopf inkl. Zinseszins',
+                                data: withInterestData,
+                                borderColor: lineColor,
+                                backgroundColor: fillColor,
+                                fill: true,
+                                tension: 0.35,
+                                borderWidth: 3,
+                                pointBackgroundColor: lineColor,
+                                pointRadius: 3
+                            },
+                            {
+                                label: 'Ohne Zinsen (nur Einzahlungen)',
+                                data: withoutInterestData,
+                                borderColor: isSelma ? '#ca8a04' : '#71717a',
+                                borderDash: [5, 5],
+                                fill: false,
+                                tension: 0.35,
+                                borderWidth: 2,
+                                pointRadius: 0
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        interaction: { mode: 'index', intersect: false },
+                        plugins: {
+                            legend: {
+                                position: 'bottom',
+                                labels: { color: tickColor, boxWidth: 12, usePointStyle: true, font: { size: 11 } }
+                            },
+                            tooltip: {
+                                backgroundColor: isSelma ? '#4a2538' : '#09090b',
+                                titleColor: '#ffffff',
+                                bodyColor: '#f4f4f5',
+                                callbacks: {
+                                    label: (ctx) => ` ${ctx.dataset.label}: ${formatEuro(ctx.raw)}`
+                                }
+                            }
+                        },
+                        scales: {
+                            y: {
+                                beginAtZero: true,
+                                grid: { color: gridColor },
+                                ticks: {
+                                    color: tickColor,
+                                    callback: (v) => v + ' €',
+                                    font: { size: 11 }
+                                }
+                            },
+                            x: {
+                                grid: { display: false },
+                                ticks: { color: tickColor, font: { size: 10 }, maxRotation: 0 }
+                            }
+                        }
+                    }
+                });
+            }
+        }
+
+        // Initialisierung beim Laden
+        window.addEventListener('DOMContentLoaded', () => {
+            checkSiteLock();
+        });
+    </script>
+</body>
+</html>
