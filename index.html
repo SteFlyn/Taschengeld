@@ -698,10 +698,6 @@
                                     <p id="chart-sub-2" class="text-xs text-zinc-400 mt-0.5">Wachstum bei <span id="chart-rate-label" class="font-semibold text-orange-400">5%</span> Zinsen pro Monat</p>
                                 </div>
                                 <div class="flex items-center gap-2">
-                                    <div id="projection-pill" class="flex items-center gap-2 text-xs bg-orange-500/15 border border-orange-500/30 text-orange-300 px-3 py-1.5 rounded-xl font-semibold">
-                                        <span>In 1 Jahr ca.:</span>
-                                        <span id="one-year-projection" class="font-display font-extrabold text-sm text-white">0,00 €</span>
-                                    </div>
                                     <div class="info-tooltip-wrap" onclick="toggleTooltip(this, event)">
                                         <button type="button" class="p-1.5 rounded-xl bg-zinc-900/80 border border-zinc-700 text-zinc-400 hover:text-white cursor-help" aria-label="Info zur Zinskurve">
                                             <i data-lucide="info" class="w-4 h-4"></i>
@@ -1666,8 +1662,6 @@
             document.getElementById('chart-icon-2').className = isSelma ? 'w-5 h-5 text-pink-500' : 'w-5 h-5 text-orange-500';
             document.getElementById('chart-sub-2').className = isSelma ? 'text-xs text-pink-800/65 mt-0.5' : 'text-xs text-zinc-400 mt-0.5';
             document.getElementById('chart-rate-label').className = isSelma ? 'font-bold text-pink-600' : 'font-semibold text-orange-400';
-            document.getElementById('projection-pill').className = isSelma ? 'flex items-center gap-2 text-xs bg-pink-100 border border-pink-200 text-pink-800 px-3 py-1.5 rounded-xl font-semibold' : 'flex items-center gap-2 text-xs bg-orange-500/15 border border-orange-500/30 text-orange-300 px-3 py-1.5 rounded-xl font-semibold';
-            document.getElementById('one-year-projection').className = isSelma ? 'font-display font-bold text-sm text-pink-950' : 'font-display font-extrabold text-sm text-white';
 
             document.getElementById('history-card').className = isSelma ? 'glass-card rounded-3xl p-6 border-2 border-pink-200' : 'glass-card rounded-3xl p-6 border border-zinc-800';
             document.getElementById('history-title').className = isSelma ? 'font-display font-bold text-pink-950 text-base flex items-center gap-2' : 'font-display font-bold text-white text-base flex items-center gap-2';
@@ -2906,8 +2900,6 @@
                 withoutInterestData.push(currentWithout);
                 withInterestData.push(currentWith);
             }
-
-            document.getElementById('one-year-projection').textContent = formatEuro(currentWith);
 
             const lineMainColor = isSelma ? '#ec4899' : '#f97316';
             const lineFillColor = isSelma ? 'rgba(236, 72, 153, 0.14)' : 'rgba(249, 115, 22, 0.16)';
