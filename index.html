@@ -492,7 +492,7 @@
                                 <div id="monthly-progress-bar" class="h-full bg-gradient-to-r from-orange-500 to-yellow-300 rounded-full transition-all duration-500" style="width: 0%"></div>
                             </div>
                             <div class="flex items-center justify-between text-[11px]">
-                                <span id="monthly-progress-label" class="text-zinc-400">0/0 Monatstasks</span>
+                                <span id="monthly-progress-label" class="text-zinc-400">0/0 alle Aufgaben (Tag, Woche & Monat)</span>
                                 <span id="monthly-bonus-status" class="font-semibold text-zinc-400">0%</span>
                             </div>
                         </div>
@@ -1449,15 +1449,17 @@
         function checkAndAwardBonuses(child) {
             const dailyTasks = child.tasks.filter(t => t.frequency === 'daily');
             const weeklyTasks = child.tasks.filter(t => t.frequency === 'weekly');
-            const monthlyTasks = child.tasks.filter(t => t.frequency === 'monthly');
 
+            // Wochen-Bonus: Alle Tages- & Wochentasks erledigt
             const combinedWeekly = [...dailyTasks, ...weeklyTasks];
             if (combinedWeekly.length > 0 && combinedWeekly.every(t => t.completed) && !child.bonuses.weeklyClaimed && child.bonuses.weeklyAmount > 0) {
                 child.bonuses.weeklyClaimed = true;
                 creditBonus(child, child.id === 'selma' ? '⭐ Wochen-Sternchen-Bonus' : '🏆 Wochen-Fleißbonus', child.bonuses.weeklyAmount);
             }
 
-            if (monthlyTasks.length > 0 && monthlyTasks.every(t => t.completed) && !child.bonuses.monthlyClaimed && child.bonuses.monthlyAmount > 0) {
+            // Monats-Bonus: NUR wenn alle Tage (Tagestasks) UND Wochen-/Monatstasks vollständig erledigt sind
+            const allTasks = child.tasks;
+            if (allTasks.length > 0 && allTasks.every(t => t.completed) && !child.bonuses.monthlyClaimed && child.bonuses.monthlyAmount > 0) {
                 child.bonuses.monthlyClaimed = true;
                 creditBonus(child, child.id === 'selma' ? '👑 Monats-Kronen-Bonus' : '👑 Monats-Champion-Bonus', child.bonuses.monthlyAmount);
             }
@@ -1972,12 +1974,14 @@
                 wStatus.className = isSelma ? 'font-bold text-pink-600' : 'font-semibold text-orange-400';
             }
 
-            const mDone = monthlyTasks.filter(t => t.completed).length;
-            const mTotal = monthlyTasks.length;
+            // Monats-Bonus zählt alle Aufgaben (Tagestasks + Wochentasks + Monatstasks)
+            const allTasks = child.tasks;
+            const mDone = allTasks.filter(t => t.completed).length;
+            const mTotal = allTasks.length;
             const mPct = mTotal > 0 ? Math.round((mDone / mTotal) * 100) : 0;
 
             document.getElementById('monthly-bonus-badge').textContent = `+${formatEuro(child.bonuses.monthlyAmount)}`;
-            document.getElementById('monthly-progress-label').textContent = `${mDone}/${mTotal} Monatstasks`;
+            document.getElementById('monthly-progress-label').textContent = `${mDone}/${mTotal} alle Aufgaben (Tag, Woche & Monat)`;
             document.getElementById('monthly-progress-bar').style.width = `${mPct}%`;
 
             const mStatus = document.getElementById('monthly-bonus-status');
