@@ -1,4 +1,3 @@
-```html
 <!DOCTYPE html>
 <html lang="de">
 <head>
@@ -737,15 +736,21 @@
                             </div>
                         </div>
 
-                        <!-- Chart 2: Zinseszins-Vorschau (12 Monate) -->
+                        <!-- Chart 2: Spartopf-Entwicklung & Zinsen (Bisher angespart + Zins-Vorschau) -->
                         <div id="chart-card-2" class="lg:col-span-7 glass-card rounded-3xl p-5 sm:p-6 border border-zinc-800 flex flex-col justify-between">
                             <div class="flex flex-wrap items-start justify-between gap-2">
                                 <div>
                                     <h3 id="chart-title-2" class="font-display font-bold text-white text-base flex items-center gap-2">
                                         <i data-lucide="line-chart" id="chart-icon-2" class="w-5 h-5 text-orange-500"></i>
-                                        Zinseszins-Kurve (12 Monate)
+                                        Spartopf-Verlauf & Zinsen
                                     </h3>
-                                    <p id="chart-sub-2" class="text-xs text-zinc-400 mt-0.5">Wachstum bei <span id="chart-rate-label" class="font-semibold text-orange-400">5%</span> Zinsen pro Monat</p>
+                                    <p id="chart-sub-2" class="text-xs text-zinc-400 mt-0.5">
+                                        Aktuell angespart: <span id="chart-current-saved" class="font-bold text-white">0,00 €</span>
+                                        <span class="mx-1 opacity-50">·</span>
+                                        Davon Zinsen: <span id="chart-earned-interest" class="font-semibold text-emerald-400">0,00 €</span>
+                                        <span class="mx-1 opacity-50">·</span>
+                                        Zinssatz: <span id="chart-rate-label" class="font-semibold text-orange-400">5%</span>/Monat
+                                    </p>
                                 </div>
                                 <div class="flex items-center gap-2">
                                     <div class="info-tooltip-wrap" onclick="toggleTooltip(this, event)">
@@ -753,9 +758,9 @@
                                             <i data-lucide="info" class="w-4 h-4"></i>
                                         </button>
                                         <div id="tooltip-chart2-rule" class="info-tooltip-box absolute right-0 bottom-full mb-2 w-64 sm:w-72 p-3.5 rounded-2xl bg-zinc-900 border border-orange-500/40 text-zinc-100 text-xs shadow-2xl z-40">
-                                            <div class="font-display font-bold text-orange-400 mb-1">Was ist der Zinseszins?</div>
+                                            <div class="font-display font-bold text-orange-400 mb-1">Verlauf & Zinseszins</div>
                                             <p class="leading-relaxed opacity-90">
-                                                Die obere Linie zeigt, wie dein Spartopf wächst, wenn du jeden Monat Zinsen bekommst – und im nächsten Monat auch auf diese Zinsen wieder Zinsen erhältst!
+                                                Links siehst du deinen <b>echten bisherigen Spar-Verlauf</b> (was du schon angespart hast). Rechts ab <b>Heute</b> zeigt die Kurve, wie dein aktuelles Sparguthaben allein durch den monatlichen Zinseszins weiterwächst!
                                             </p>
                                         </div>
                                     </div>
@@ -2906,15 +2911,15 @@
                 }
 
                 return `
-                    <div class="py-3 flex items-center justify-between gap-3">
-                        <div class="min-w-0">
-                            <p class="text-sm font-semibold truncate ${isSelma ? 'text-pink-950' : 'text-zinc-100'}">${item.title}</p>
-                            <p class="text-[11px] truncate ${isSelma ? 'text-pink-800/60' : 'text-zinc-500'}">${item.date} · ${detailText}</p>
-                        </div>
-                        <span class="font-display font-bold text-sm shrink-0 ${amountClass}">
-                            ${isPositive ? '+' : ''}${formatEuro(item.totalAmount)}
-                        </span>
+                <div class="py-3 flex items-center justify-between gap-3">
+                    <div class="min-w-0">
+                        <div class="font-semibold text-sm truncate ${isSelma ? 'text-pink-950' : 'text-zinc-100'}">${item.title}</div>
+                        <div class="text-[11px] truncate ${isSelma ? 'text-pink-800/65' : 'text-zinc-400'}">${item.date} · ${detailText}</div>
                     </div>
+                    <div class="font-display font-extrabold text-sm shrink-0 ${amountClass}">
+                        ${isPositive ? '+' : ''}${formatEuro(item.totalAmount)}
+                    </div>
+                </div>
                 `;
             }).join('');
         }
@@ -2922,82 +2927,136 @@
         function renderCharts() {
             const child = getActiveChild();
             const isSelma = child.id === 'selma';
+            if (typeof Chart === 'undefined') return;
 
-            document.getElementById('chart-legend-spend').textContent = formatEuro(child.balances.spend);
-            document.getElementById('chart-legend-save').textContent = formatEuro(child.balances.save);
-            document.getElementById('chart-legend-give').textContent = formatEuro(child.balances.give);
+            const spendVal = +(child.balances.spend || 0).toFixed(2);
+            const saveVal = +(child.balances.save || 0).toFixed(2);
+            const giveVal = +(child.balances.give || 0).toFixed(2);
+
+            document.getElementById('chart-legend-spend').textContent = formatEuro(spendVal);
+            document.getElementById('chart-legend-save').textContent = formatEuro(saveVal);
+            document.getElementById('chart-legend-give').textContent = formatEuro(giveVal);
+
+            const hasAnyBalance = (spendVal + saveVal + giveVal) > 0;
+            const potColors = hasAnyBalance
+                ? (isSelma ? ['#2dd4bf', '#f472b6', '#facc15'] : ['#10b981', '#f97316', '#fde047'])
+                : (isSelma ? ['#fce7f3', '#fce7f3', '#fce7f3'] : ['#27272a', '#27272a', '#27272a']);
 
             const ctxPotsEl = document.getElementById('potsChart');
-            if (!ctxPotsEl) return;
-            const ctxPots = ctxPotsEl.getContext('2d');
-            const potValues = [child.balances.spend, child.balances.save, child.balances.give];
-            const hasBalance = potValues.some(v => v > 0);
-
-            const donutColors = isSelma
-                ? ['#2dd4bf', '#f472b6', '#facc15']
-                : ['#10b981', '#f97316', '#fbbf24'];
-            const emptyColor = isSelma ? ['#fce7f3'] : ['#27272a'];
-            const borderColor = isSelma ? '#ffffff' : '#121216';
-
-            if (potsChartInstance) {
-                potsChartInstance.data.datasets[0].data = hasBalance ? potValues : [1];
-                potsChartInstance.data.datasets[0].backgroundColor = hasBalance ? donutColors : emptyColor;
-                potsChartInstance.data.datasets[0].borderColor = borderColor;
-                potsChartInstance.update();
-            } else {
-                potsChartInstance = new Chart(ctxPots, {
-                    type: 'doughnut',
-                    data: {
-                        labels: ['Ausgeben', 'Sparen', 'Spenden'],
-                        datasets: [{
-                            data: hasBalance ? potValues : [1],
-                            backgroundColor: hasBalance ? donutColors : emptyColor,
-                            borderWidth: 3,
-                            borderColor: borderColor,
-                            hoverOffset: 6
-                        }]
-                    },
-                    options: {
-                        responsive: true,
-                        maintainAspectRatio: false,
-                        cutout: '68%',
-                        plugins: {
-                            legend: { display: false },
-                            tooltip: {
-                                enabled: hasBalance,
-                                callbacks: {
-                                    label: (ctx) => ` ${ctx.label}: ${formatEuro(ctx.raw)}`
+            if (ctxPotsEl) {
+                const ctxPots = ctxPotsEl.getContext('2d');
+                const potData = hasAnyBalance ? [spendVal, saveVal, giveVal] : [1, 1, 1];
+                if (potsChartInstance) {
+                    potsChartInstance.data.datasets[0].data = potData;
+                    potsChartInstance.data.datasets[0].backgroundColor = potColors;
+                    potsChartInstance.options.plugins.tooltip.enabled = hasAnyBalance;
+                    potsChartInstance.update();
+                } else {
+                    potsChartInstance = new Chart(ctxPots, {
+                        type: 'doughnut',
+                        data: {
+                            labels: ['Ausgeben', 'Sparen', 'Spenden'],
+                            datasets: [{
+                                data: potData,
+                                backgroundColor: potColors,
+                                borderWidth: 0,
+                                hoverOffset: 6
+                            }]
+                        },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            cutout: '68%',
+                            plugins: {
+                                legend: { display: false },
+                                tooltip: {
+                                    enabled: hasAnyBalance,
+                                    callbacks: {
+                                        label: (ctx) => ` ${ctx.label}: ${formatEuro(ctx.raw)}`
+                                    }
                                 }
                             }
                         }
-                    }
-                });
+                    });
+                }
             }
 
-            // Zinseszins-Kurve (12 Monate)
-            const weeklyTasksSum = child.tasks.filter(t => t.frequency === 'weekly').reduce((s, t) => s + t.reward, 0);
-            const dailyTasksSum = child.tasks.filter(t => t.frequency === 'daily').reduce((s, t) => s + t.reward, 0);
-            const estimatedMonthlyNewSavings = +(((dailyTasksSum * 20) + (weeklyTasksSum * 4)) * (child.split.save / 100)).toFixed(2);
-            const monthlyAddition = estimatedMonthlyNewSavings > 0 ? estimatedMonthlyNewSavings : 4.00;
+            // Zinseszins-Kurve: Echter bisheriger Verlauf (aus Buchungen) + Zins-Vorschau auf das aktuell angesparte Guthaben
+            const currentSaveBalance = saveVal;
+            const saveEvents = [...(child.history || [])]
+                .reverse()
+                .filter(h => h.parts && typeof h.parts.save === 'number' && h.parts.save !== 0);
 
-            const labels = ['Heute'];
-            const withInterestData = [child.balances.save];
-            const withoutInterestData = [child.balances.save];
+            let totalInterestEarned = 0;
+            const pastPoints = [];
+            let runningBalance = 0;
 
-            let currentWith = child.balances.save;
-            let currentWithout = child.balances.save;
-            const rate = child.interestRate / 100;
+            saveEvents.forEach(ev => {
+                const delta = ev.parts.save;
+                runningBalance = Math.max(0, +(runningBalance + delta).toFixed(2));
+                if (ev.type === 'interest' && delta > 0) {
+                    totalInterestEarned = +(totalInterestEarned + delta).toFixed(2);
+                }
+                const shortDate = (ev.date || '').split(',')[0] || 'Buchung';
+                pastPoints.push({ label: shortDate, value: runningBalance });
+            });
 
-            for (let m = 1; m <= 12; m++) {
-                labels.push(`Monat ${m}`);
-                currentWithout = +(currentWithout + monthlyAddition).toFixed(2);
-                currentWith = +((currentWith + monthlyAddition) * (1 + rate)).toFixed(2);
-                withoutInterestData.push(currentWithout);
-                withInterestData.push(currentWith);
+            // Falls der aktuelle Stand vom rekonstruierten Verlauf abweicht (z.B. nach Reset), sauber angleichen
+            if (pastPoints.length > 0 && Math.abs(runningBalance - currentSaveBalance) > 0.01) {
+                const diff = +(currentSaveBalance - runningBalance).toFixed(2);
+                pastPoints.forEach(p => { p.value = Math.max(0, +(p.value + diff).toFixed(2)); });
             }
 
+            // Maximal die letzten 6 echten Spar-Stationen anzeigen, damit die Grafik mobil übersichtlich bleibt
+            const trimmedPast = pastPoints.slice(-6);
+            if (trimmedPast.length === 0) {
+                trimmedPast.push({ label: 'Start', value: 0 });
+            } else if (trimmedPast[0].value > 0 && pastPoints.length <= 6) {
+                trimmedPast.unshift({ label: 'Start', value: 0 });
+            }
+
+            const labels = [];
+            const actualHistoryData = [];
+            const forecastWithInterestData = [];
+            const forecastWithoutInterestData = [];
+
+            // 1. Bisher angesparter Verlauf bis "Heute"
+            trimmedPast.forEach((pt, idx) => {
+                const isLastPast = idx === trimmedPast.length - 1;
+                labels.push(isLastPast ? 'Heute' : pt.label);
+                actualHistoryData.push(pt.value);
+                forecastWithInterestData.push(isLastPast ? currentSaveBalance : null);
+                forecastWithoutInterestData.push(isLastPast ? currentSaveBalance : null);
+            });
+
+            // 2. Zukünftige Zins-Entwicklung (6 Monate) rein auf Basis des aktuellen Sparguthabens
+            let projWithInterest = currentSaveBalance;
+            const rate = (child.interestRate || 0) / 100;
+
+            for (let m = 1; m <= 6; m++) {
+                labels.push(`+${m} Mon.`);
+                actualHistoryData.push(null);
+                projWithInterest = +(projWithInterest * (1 + rate)).toFixed(2);
+                forecastWithInterestData.push(projWithInterest);
+                forecastWithoutInterestData.push(currentSaveBalance);
+            }
+
+            // Header-Kennzahlen aktualisieren
+            const curSavedEl = document.getElementById('chart-current-saved');
+            const earnedIntEl = document.getElementById('chart-earned-interest');
+            if (curSavedEl) {
+                curSavedEl.textContent = formatEuro(currentSaveBalance);
+                curSavedEl.className = isSelma ? 'font-bold text-pink-950' : 'font-bold text-white';
+            }
+            if (earnedIntEl) {
+                earnedIntEl.textContent = formatEuro(totalInterestEarned);
+                earnedIntEl.className = isSelma ? 'font-bold text-teal-600' : 'font-semibold text-emerald-400';
+            }
+
+            const historyLineColor = isSelma ? '#0d9488' : '#10b981';
+            const historyFillColor = isSelma ? 'rgba(45, 212, 191, 0.16)' : 'rgba(16, 185, 129, 0.16)';
             const lineMainColor = isSelma ? '#ec4899' : '#f97316';
-            const lineFillColor = isSelma ? 'rgba(236, 72, 153, 0.14)' : 'rgba(249, 115, 22, 0.16)';
+            const lineFillColor = isSelma ? 'rgba(236, 72, 153, 0.12)' : 'rgba(249, 115, 22, 0.14)';
             const lineBaseColor = isSelma ? '#a8a29e' : '#71717a';
             const tickColor = isSelma ? '#831843' : '#a1a1aa';
             const gridColor = isSelma ? 'rgba(244, 114, 182, 0.15)' : 'rgba(63, 63, 70, 0.35)';
@@ -3007,11 +3066,15 @@
             const ctxGrowth = ctxGrowthEl.getContext('2d');
             if (growthChartInstance) {
                 growthChartInstance.data.labels = labels;
-                growthChartInstance.data.datasets[0].data = withInterestData;
-                growthChartInstance.data.datasets[0].borderColor = lineMainColor;
-                growthChartInstance.data.datasets[0].backgroundColor = lineFillColor;
-                growthChartInstance.data.datasets[1].data = withoutInterestData;
-                growthChartInstance.data.datasets[1].borderColor = lineBaseColor;
+                growthChartInstance.data.datasets[0].data = actualHistoryData;
+                growthChartInstance.data.datasets[0].borderColor = historyLineColor;
+                growthChartInstance.data.datasets[0].backgroundColor = historyFillColor;
+                growthChartInstance.data.datasets[1].label = `Zins-Vorschau (+${child.interestRate}%)`;
+                growthChartInstance.data.datasets[1].data = forecastWithInterestData;
+                growthChartInstance.data.datasets[1].borderColor = lineMainColor;
+                growthChartInstance.data.datasets[1].backgroundColor = lineFillColor;
+                growthChartInstance.data.datasets[2].data = forecastWithoutInterestData;
+                growthChartInstance.data.datasets[2].borderColor = lineBaseColor;
                 growthChartInstance.options.plugins.legend.labels.color = tickColor;
                 growthChartInstance.options.scales.x.ticks.color = tickColor;
                 growthChartInstance.options.scales.y.ticks.color = tickColor;
@@ -3024,23 +3087,35 @@
                         labels,
                         datasets: [
                             {
-                                label: `Mit ${child.interestRate}% Zinsen`,
-                                data: withInterestData,
-                                borderColor: lineMainColor,
-                                backgroundColor: lineFillColor,
+                                label: 'Bisher angespart',
+                                data: actualHistoryData,
+                                borderColor: historyLineColor,
+                                backgroundColor: historyFillColor,
                                 borderWidth: 3,
                                 fill: true,
+                                tension: 0.25,
+                                pointRadius: 4,
+                                pointHoverRadius: 6
+                            },
+                            {
+                                label: `Zins-Vorschau (+${child.interestRate}%)`,
+                                data: forecastWithInterestData,
+                                borderColor: lineMainColor,
+                                backgroundColor: lineFillColor,
+                                borderDash: [4, 4],
+                                borderWidth: 2.5,
+                                fill: true,
                                 tension: 0.35,
-                                pointRadius: 2.5
+                                pointRadius: 3
                             },
                             {
                                 label: 'Ohne Zinsen',
-                                data: withoutInterestData,
+                                data: forecastWithoutInterestData,
                                 borderColor: lineBaseColor,
-                                borderDash: [5, 5],
-                                borderWidth: 2,
+                                borderDash: [2, 4],
+                                borderWidth: 1.5,
                                 fill: false,
-                                tension: 0.35,
+                                tension: 0,
                                 pointRadius: 0
                             }
                         ]
@@ -3061,6 +3136,7 @@
                                 }
                             },
                             tooltip: {
+                                filter: (item) => item.raw !== null,
                                 callbacks: {
                                     label: (ctx) => ` ${ctx.dataset.label}: ${formatEuro(ctx.raw)}`
                                 }
@@ -3069,7 +3145,7 @@
                         scales: {
                             x: {
                                 grid: { display: false },
-                                ticks: { font: { size: 10 }, color: tickColor, maxTicksLimit: 7 }
+                                ticks: { font: { size: 10 }, color: tickColor, maxTicksLimit: 9 }
                             },
                             y: {
                                 beginAtZero: true,
@@ -3093,45 +3169,3 @@
     </script>
 </body>
 </html>
-```
-```markdown:GitHub Pages & Android App (APK) Anleitung:hosting_anleitung.md
-# Anleitung: Online stellen & als Android-App (.apk) installieren
-
-## Teil 1: Direkt über GitHub live schalten (ohne PC-Installation)
-
-1. **Neues Repository anlegen:**
-   * Öffne [github.com](https://github.com) → oben rechts **`+`** → **New repository** → Name z. B. **`taschengeld`** → **Public** wählen → **Create repository**.
-2. **`index.html` erstellen:**
-   * Klicke auf **„creating a new file“**, nenne die Datei exakt **`index.html`**, füge den Code aus `taschengeld_dashboard.html` ein und klicke auf **Commit changes**.
-3. **GitHub Pages aktivieren:**
-   * Gehe in deinem Repository auf **Settings** → **Pages** → unter *Branch* **`main`** (`/ (root)`) auswählen → **Save**.
-   * Dein Link lautet danach: **`https://DEIN-GITHUB-NAME.github.io/taschengeld/`**
-4. **Domain in Firebase erlauben (wichtig!):**
-   * Öffne die [Firebase Console](https://console.firebase.google.com/) (`taschengeld-537d2`) → **Authentication** → **Settings** → **Authorized domains** → **Add domain** → **`DEIN-GITHUB-NAME.github.io`** eintragen.
-
----
-
-## Teil 2: Als echte Android-App (WebAPK oder .apk Datei) installieren
-
-Das Dashboard ist bereits als **PWA (Progressive Web App)** mit eigenem App-Manifest, Icon und Vollbildmodus ausgestattet. Du hast zwei Möglichkeiten:
-
-### Option A: Direkt in Chrome als App installieren (10 Sekunden – empfohlen)
-1. Öffne euren GitHub-Link auf dem Android-Handy in **Google Chrome**.
-2. Tippe oben rechts auf das **3-Punkte-Menü (`⋮`)** → **„App installieren“** (oder tippe oben im Header auf das kleine **Handy-Symbol**).
-3. Android erzeugt automatisch eine echte **WebAPK** – das Dashboard erscheint mit eigenem Icon im App-Menü, läuft komplett im Vollbild ohne Browserleiste und aktualisiert sich bei Änderungen auf GitHub von selbst!
-
-### Option B: Echte `.apk`-Installationsdatei erzeugen (z. B. zum Verschicken)
-Falls du eine klassische **`taschengeld.apk`** Datei zum Herunterladen möchtest:
-1. Öffne [pwabuilder.com](https://www.pwabuilder.com/) im Browser.
-2. Füge euren fertigen GitHub-Link (`https://DEIN-GITHUB-NAME.github.io/taschengeld/`) ein und klicke auf **Start**.
-3. Klicke bei **Android** auf **Package for stores** → **Download Package** – darin liegt deine fertige **`.apk`**-Datei!
-```
-
-Ich habe beides umgesetzt:
-1. **Sauberes Handy-Layout für die Aufgabenliste**:
-   - Jede Aufgabe nutzt jetzt auf dem Smartphone eine klare **2-Zeilen-Struktur**: Oben haben Checkbox, Emoji und Aufgabentitel volle Breite (ohne abgeschnittene Wörter oder überlappende Stifte), darunter stehen die drei Topf-Anteile als kompakte Badges.
-   - Die Tabs (**Täglich / Woche / Monat**) sind auf dem Handy in 3 gleichmäßige Spalten aufgeteilt.
-2. **Installierbar als Android-App (WebAPK & `.apk`)**:
-   - Das Dashboard enthält nun ein vollständiges **PWA-Manifest**, eigenes App-Icon, Service Worker und einen **App-Installieren-Button** (Handy-Symbol oben im Header).
-   - Auf Android kannst du es in Chrome direkt über **„App installieren“** als Vollbild-App installieren oder über **[pwabuilder.com](https://www.pwabuilder.com/)** mit einem Klick als fertige **`.apk`**-Datei herunterladen (siehe rechts in der Anleitung).
-```
